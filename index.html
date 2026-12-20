@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta name="cardio-build" content="2026-11-19 00:05" />
+  <meta name="cardio-build" content="2026-12-19 23:02" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CardioResidente — Ferramentas para o residente de cardiologia</title>
@@ -1063,6 +1063,11 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
 }
 .footer-sobre { color: var(--accent-soft); font-weight: 600; font-size: 13px; text-decoration: none; }
 .footer-sobre:hover { text-decoration: underline; }
+
+/* ---------- Prontuário por setor: Ambulatório (dez/2026) ---------- */
+@media (max-width: 640px) {
+  .ed-setor button { padding: 9px 2px; font-size: 12.5px; }
+}
 
 </style>
 </head>
@@ -17983,6 +17988,494 @@ window.PROTOCOLOS = [
   };
 })();
 
+// ---------- Ambulatório (dez/2026) ----------
+// Consultas no formato dos modelos próprios. Colar a última consulta traz idade, diagnósticos, medicações,
+// peso e altura; laboratório (AFIP) e eco colados saem no formato do Transcrever, sem IA. A situação é o
+// ambulatório e fica escolhida de um paciente para o outro; "Consulta" alterna retorno e primeira consulta.
+(function () {
+  const E = window.EVODIA;
+  if (!E) return;
+  // as situações de antes valem só para PS, enfermaria e UTI
+  E.situacoes.forEach(s => { if (!s.setores) s.setores = ['ps', 'enf', 'uti']; });
+
+  // ---- peças comuns ----
+  const CONSULTA = { id: 'consulta', label: 'Consulta', padrao: 'ret', valores: [['ret', 'Retorno', 'retorno'], ['pri', 'Primeira consulta', 'primeira consulta']] };
+  const TAB = { id: 'tab', label: 'Tabagismo', se: 'consulta=pri', padrao: 'nunca', valores: [
+    ['nunca', 'Nunca fumou', 'nega tabagismo'], ['ex', 'Ex-tabagista', 'ex-tabagista (___ anos-maço, parou há ___)'], ['atual', 'Tabagista', 'tabagista (___ anos-maço)']] };
+  const ADES = { id: 'ades', label: 'Adesão', padrao: 'boa', valores: [['boa', 'Boa', 'Boa adesão ao tratamento, sem efeitos adversos.'], ['irreg', 'Irregular', 'Adesão irregular: ___.']] };
+  const RET = { id: 'ret', label: 'Retorno em', padrao: '3m', valores: [
+    ['1m', '1 mês', '1 mês'], ['2m', '2 meses', '2 meses'], ['3m', '3 meses', '3 meses'], ['4m', '4 meses', '4 meses'],
+    ['6m', '6 meses', '6 meses'], ['12m', '12 meses', '12 meses'], ['alta', 'Alta', '']] };
+  const NYHA = { id: 'nyha', label: 'NYHA', padrao: '2', valores: [['1', 'I', 'I'], ['2', 'II', 'II'], ['3', 'III', 'III'], ['4', 'IV', 'IV']] };
+  const META_LDL = { id: 'metaldl', label: 'Meta de LDL', padrao: 'nd', valores: [['nd', 'Não citar', ''], ['40', '< 40', '40'], ['50', '< 50', '50'], ['55', '< 55', '55'], ['70', '< 70', '70'], ['100', '< 100', '100']] };
+
+  // sintomas: [id, rótulo, quando presente, quando negado]
+  const S_DOR = ['dor', 'Dor torácica', 'dor torácica ___', 'dor torácica'];
+  const S_DISP = ['disp', 'Dispneia', 'dispneia NYHA ___', 'dispneia'];
+  const S_PALP = ['palp', 'Palpitações', 'palpitações ___', 'palpitações'];
+  const S_SINC = ['sinc', 'Síncope', 'síncope ou pré-síncope ___', 'síncope'];
+  const S_EDEMA = ['edema', 'Edema', 'edema de MMII', 'edema'];
+  const S_CLAUD = ['claud', 'Claudicação', 'claudicação a ___ m', 'claudicação'];
+  const sintomas = itens => ({ id: 'sint', label: 'Sintomas (toque no que ele refere)', vazio: '', itens });
+
+  const CHIPS_CONSULTA = [
+    { id: 'interc', label: 'Intercorrência', on: false, se: 'consulta=ret' },
+    { id: 'etil', label: 'Etilismo', on: false, se: 'consulta=pri' },
+    { id: 'famdac', label: 'DAC precoce na família', on: false, se: 'consulta=pri' },
+    { id: 'famms', label: 'Morte súbita na família', on: false, se: 'consulta=pri' }
+  ];
+  const CHIPS_EXAME = [
+    { id: 'irreg', label: 'Ritmo irregular', on: false }, { id: 'sopro', label: 'Sopro', on: false },
+    { id: 'b3', label: 'B3', on: false }, { id: 'tjp', label: 'TJP', on: false },
+    { id: 'crep', label: 'Crepitantes', on: false }, { id: 'edemaex', label: 'Edema', on: false }
+  ];
+  const CHIPS_FIM = [
+    { id: 'mantem', label: 'Mantenho as medicações', on: true },
+    { id: 'orient', label: 'Orientações e sinais de alarme', on: true },
+    { id: 'retex', label: 'Retorno com exames', on: true }
+  ];
+  const IDADE = { id: 'idade', label: 'Idade', curto: true, ph: 'anos', de: 'idade' };
+  const CAMPOS_CONSULTA = [
+    IDADE,
+    { id: 'encam', label: 'Encaminhad(o/a) por', ph: 'UBS', se: 'consulta=pri' },
+    { id: 'motivo', label: 'Motivo', ph: 'dispneia aos esforços', se: 'consulta=pri' },
+    { id: 'hda', label: 'HDA', area: true, se: 'consulta=pri' }
+  ];
+  const MEDS = { id: 'meds', label: 'Medicações em uso (uma por linha)', area: true, de: 'meds', ph: 'AAS 100 mg/dia' };
+  const CAMPOS_EXAMES = [
+    { id: 'ecg', label: 'ECG', ph: 'em branco se não fez' },
+    { id: 'exames', label: 'Outros exames', ph: 'Holter, teste ergométrico, ___' }
+  ];
+  const CAMPOS_FIM = [
+    { id: 'ajustes', label: 'Ajustes de hoje (um por linha)', area: true, ph: 'Aumento carvedilol para 12,5 mg 12/12 h' },
+    { id: 'solicito', label: 'Solicito', ph: 'perfil lipídico, HbA1c, ___' }
+  ];
+
+  const INTERC = ['consulta=ret', '{?interc:Intercorrência desde a última consulta: ___.|Sem intercorrências desde a última consulta.}'];
+  const S_LINHA = 'S: {?sint:refere {sint}.|assintomátic{o|a} do ponto de vista cardiovascular.}{?@nega.sint: Nega {@nega.sint}.}';
+  const ACV = 'ACV: {?irreg:ritmo cardíaco irregular|RCR} 2T BNF, {?sopro:sopro ___|sem sopros}{?b3:, B3 presente}. {?tjp:TJP a 45°: ___.|Sem TJP a 45°.}';
+  const AR = 'AR: MV+ bilateralmente, {?crep:crepitantes ___|sem RA}.';
+  const MMII = 'MMII: {?edemaex:edema ___/4+|sem edemas}, panturrilhas livres.';
+  const EXAMES = [
+    ['@t.ecg', 'ECG: {@t.ecg}.'],
+    ['@labsamb', '{@labsamb}'],
+    ['@eco', '{@eco}'],
+    ['@t.exames', 'Outros exames: {@t.exames}.']
+  ];
+  const SEM_EXAMES = ['!@t.ecg&!@labsamb&!@eco&!@t.exames', '{?consulta=pri:Sem exames trazidos.|Sem exames novos desde a última consulta.}'];
+
+  // monta um modelo ambulatorial: o.subj, o.exame, o.exames, o.impressao e o.conduta trazem o que é do ambulatório
+  function amb(o) {
+    const tela = ['#Identificação', 'consulta', 'idade', 'encam', 'motivo', 'hda', 'tab', 'etil', 'famdac', 'famms']
+      .concat(o.telaId || [], ['#Subjetivo'], o.telaSubj || ['sint'], ['ades', 'interc'],
+        ['#Medicações', 'meds'],
+        ['#Exame', 'irreg', 'sopro', 'b3', 'tjp', 'crep', 'edemaex'], o.telaEx || [],
+        ['#Exames', 'ecg', 'exames'], o.telaExames || [],
+        ['#Impressão'], o.telaImp || [],
+        ['#Conduta', 'mantem'], o.telaCd || [], ['ajustes', 'solicito', 'orient', 'ret', 'retex']);
+    return {
+      id: 'ed-amb-' + o.id, titulo: o.titulo, botao: o.botao,
+      colar: o.eco ? ['ontem', 'lab', 'eco'] : ['ontem', 'lab'],
+      rotuloOntem: 'Última consulta', phOntem: 'Cole a última consulta: idade, diagnósticos, medicações, peso e altura entram sozinhos.',
+      vitais: 'amb', ca: !!o.ca, prob: 'amb', probSug: o.probSug, info: o.info, alertas: o.alertas,
+      opcoes: [CONSULTA, TAB].concat(o.opcoes || [], [ADES, RET]),
+      listas: (o.sint ? [sintomas(o.sint)] : []).concat(o.listas || []),
+      chips: CHIPS_CONSULTA.concat(o.chips || [], CHIPS_EXAME, o.chipsEx || [], CHIPS_FIM, o.chipsCd || []),
+      campos: CAMPOS_CONSULTA.concat([MEDS], o.campos || [], CAMPOS_EXAMES, CAMPOS_FIM),
+      tela,
+      blocos: [
+        { titulo: 'Identificação', linhas: [
+          'Ambulatório de ' + o.nome + ' — {consulta} — {@data}',
+          ['consulta=ret', 'Paciente de {@t.idade} anos, em acompanhamento neste ambulatório.'],
+          ['consulta=pri', 'Paciente de {@t.idade} anos, encaminhad{o|a} por {@t.encam} para avaliação de {@t.motivo}.'],
+          '{?consulta=pri:Antecedentes|Diagnósticos}: {@diag}.',
+          'Medicações em uso: {@meds}.',
+          ['consulta=pri', 'HDA: {@t.hda}'],
+          ['consulta=pri', 'Hábitos: {tab}{?etil:, etilismo de ___ doses por semana}.'],
+          ['consulta=pri', 'História familiar: {?famdac:DAC precoce em ___|sem DAC precoce}{?famms:, morte súbita em ___}.']
+        ].concat(o.id_ || []) },
+        { titulo: 'Subjetivo', linhas: (o.subj || [S_LINHA]).concat([INTERC, '{ades}']) },
+        { titulo: 'Exame', linhas: ['O: BEG, LOC, MUC, eupneic{o|a}.', '{@sva}'].concat(o.exame || [ACV, AR, MMII]) },
+        { titulo: 'Exames', linhas: EXAMES.concat(o.exames || [], [SEM_EXAMES]) },
+        { titulo: 'Impressão', linhas: o.impressao },
+        { titulo: 'Conduta', cab: 'Conduta:', num: true, linhas: [
+          ['mantem', 'Mantenho as medicações em uso{?@t.ajustes:, com os ajustes abaixo}.'],
+          '{@linhas.ajustes}'
+        ].concat(o.conduta || [], [
+          ['@t.solicito', 'Solicito {@t.solicito}.'],
+          ['orient', 'Orientad{o|a} sobre adesão, sinais de alarme e quando procurar o PS.'],
+          '{?ret=alta:Alta do ambulatório, com contrarreferência para a UBS.|Retorno em {ret}{?retex: com exames}.}'
+        ]) }
+      ]
+    };
+  }
+
+  const M = [];
+
+  // ---- cardiologia geral ----
+  M.push(amb({
+    id: 'geral', nome: 'cardiologia', titulo: 'Consulta de cardiologia', botao: 'Consulta',
+    sint: [S_DOR, S_DISP, S_PALP, S_SINC, S_EDEMA, S_CLAUD],
+    probSug: ['HAS', 'DM2', 'Dislipidemia', 'Obesidade', 'Tabagismo', 'DAC', 'IC', 'FA', 'DRC', 'Valvopatia'],
+    opcoes: [{ id: 'estado', label: 'Avaliação', padrao: 'comp', valores: [
+      ['comp', 'Compensado', 'clinicamente compensad{o|a}'], ['desc', 'Descompensado', 'descompensad{o|a}: ___'], ['inv', 'Em investigação', 'em investigação de ___']] }],
+    chipsCd: [{ id: 'risco', label: 'Risco CV (PREVENT)', on: false }],
+    telaImp: ['estado'], telaCd: ['risco'],
+    impressao: ['Impressão: {@probnomes}; {estado}.'],
+    conduta: [['risco', 'Risco cardiovascular: ___ (PREVENT ___% em 10 anos).']],
+    info: 'Primeira consulta: estratificar o risco cardiovascular (PREVENT, de 30 a 79 anos) e conferir PA, LDL e HbA1c contra as metas da categoria de risco, que estão na aba Recomendações.'
+  }));
+
+  // ---- insuficiência cardíaca ----
+  M.push(amb({
+    id: 'ic', nome: 'insuficiência cardíaca', titulo: 'Consulta de insuficiência cardíaca', botao: 'IC crônica', eco: true,
+    sint: [S_PALP, S_SINC, S_DOR],
+    probSug: ['IC FEr', 'IC FEp', 'HAS', 'DM2', 'FA', 'DRC', 'DAC', 'Ferropenia', 'Obesidade'],
+    opcoes: [
+      { id: 'fen', label: 'Fenótipo', padrao: 'fer', valores: [
+        ['fer', 'FEr (≤ 40%)', 'IC de FE reduzida'], ['felr', 'FElr (41 a 49%)', 'IC de FE levemente reduzida'],
+        ['fep', 'FEp (≥ 50%)', 'IC de FE preservada'], ['fem', 'FE melhorada', 'IC com FE melhorada']] },
+      NYHA,
+      { id: 'traj', label: 'Desde a última consulta', se: 'consulta=ret', padrao: 'est', valores: [['est', 'Estável', 'estável'], ['mel', 'Melhor', 'melhor'], ['pio', 'Pior', 'pior']] },
+      { id: 'vol', label: 'Volemia', padrao: 'euv', valores: [['euv', 'Euvolêmico', 'euvolêmic{o|a}'], ['cong', 'Congesto', 'congest{o|a}']] }
+    ],
+    campos: [{ id: 'feve', label: 'FEVE (%)', curto: true }, { id: 'etio', label: 'Etiologia', ph: 'isquêmica' }],
+    chips: [{ id: 'ortop', label: 'Ortopneia ou DPN', on: false }, { id: 'ganho', label: 'Ganho de peso', on: false }, { id: 'hipot', label: 'Tontura ou hipotensão', on: false }],
+    chipsCd: [
+      { id: 'titbb', label: 'Titular BB', on: false }, { id: 'titsraa', label: 'Titular IECA/BRA/INRA', on: false },
+      { id: 'inra', label: 'Trocar por INRA', on: false }, { id: 'arm', label: 'Iniciar ARM', on: false },
+      { id: 'isglt2', label: 'Iniciar iSGLT2', on: false }, { id: 'diur', label: 'Ajustar diurético', on: false },
+      { id: 'ferro', label: 'Ferro EV', on: false }, { id: 'trc', label: 'TRC ou CDI', on: false }, { id: 'reab', label: 'Reabilitação', on: false }
+    ],
+    telaId: ['fen', 'feve', 'etio'], telaSubj: ['nyha', 'traj', 'ortop', 'ganho', 'hipot', 'sint'], telaImp: ['vol'],
+    telaCd: ['titbb', 'titsraa', 'inra', 'arm', 'isglt2', 'diur', 'ferro', 'trc', 'reab'],
+    subj: ['S: classe funcional NYHA {nyha}{?consulta=ret:, {traj} desde a última consulta}. {?ortop:Ortopneia ou DPN: ___.|Sem ortopneia ou DPN.} {?ganho:Ganho de ___ kg.|Peso estável.}{?hipot: Tontura ou hipotensão sintomática: ___.}{?sint: Refere {sint}.}{?@nega.sint: Nega {@nega.sint}.}'],
+    impressao: ['Impressão: {fen}{?@t.feve: (FEVE {@t.feve}%)}{?@t.etio:, etiologia {@t.etio}}, NYHA {nyha}, {vol}{?consulta=ret:, {traj}}.'],
+    conduta: [
+      ['titbb', 'Titulo o betabloqueador: ___.'],
+      ['titsraa', 'Titulo IECA, BRA ou sacubitril-valsartana: ___.'],
+      ['inra', 'Troco IECA ou BRA por sacubitril-valsartana ___ (com IECA, 36 h de intervalo).'],
+      ['arm', 'Inicio espironolactona ___ mg/dia, com K e Cr em 1 semana.'],
+      ['isglt2', 'Inicio iSGLT2: ___ 10 mg/dia.'],
+      ['diur', 'Ajusto a furosemida: ___.'],
+      ['ferro', 'Ferro EV por ferropenia: ___.'],
+      ['trc', 'Encaminho para avaliação de TRC ou CDI.'],
+      ['reab', 'Encaminho para reabilitação cardiovascular.']
+    ],
+    info: 'IC FEr: iniciar e titular os quatro pilares (sacubitril-valsartana ou IECA/BRA, betabloqueador, ARM e iSGLT2). Na troca de IECA por sacubitril-valsartana, 36 h sem IECA. Ferro EV se ferritina < 100 ou de 100 a 299 com saturação de transferrina < 20%. TRC se FEVE ≤ 35%, ritmo sinusal e BRE com QRS ≥ 150 ms, depois de pelo menos 3 meses de terapia otimizada. IC FEp: iSGLT2 reduz internação por IC; diurético para a congestão.'
+  }));
+
+  // ---- coronariopatia ----
+  M.push(amb({
+    id: 'dac', nome: 'coronariopatia', titulo: 'Consulta de coronariopatia', botao: 'DAC',
+    sint: [S_DISP, S_PALP, S_SINC, S_EDEMA, S_CLAUD],
+    probSug: ['DAC', 'IAM prévio', 'HAS', 'DM2', 'Dislipidemia', 'Tabagismo', 'DRC', 'IC'],
+    opcoes: [
+      { id: 'ctx', label: 'Contexto', padrao: 'icp', valores: [['cron', 'DAC crônica', 'DAC crônica'], ['icp', 'Pós-ICP', 'DAC, pós-ICP'], ['iam', 'Pós-IAM', 'DAC, pós-IAM'], ['crm', 'Pós-CRM', 'DAC, pós-CRM']] },
+      { id: 'ang', label: 'Angina', padrao: 'sem', valores: [['sem', 'Sem angina', 'sem angina'], ['1', 'CCS I', 'angina CCS I'], ['2', 'CCS II', 'angina CCS II'], ['3', 'CCS III', 'angina CCS III'], ['4', 'CCS IV', 'angina CCS IV']] },
+      META_LDL
+    ],
+    campos: [{ id: 'evento', label: 'Evento ou procedimento', ph: 'ICP com stent farmacológico em DA em 05/2026' }, { id: 'ldl', label: 'LDL', curto: true, de: 'ldl' }],
+    chips: [{ id: 'sangr', label: 'Sangramento', on: false }],
+    chipsEx: [{ id: 'puncao', label: 'Sítio de punção', on: false }],
+    chipsCd: [
+      { id: 'dapt', label: 'Manter DAPT', on: false }, { id: 'mono', label: 'Suspender P2Y12', on: false }, { id: 'desesc', label: 'Desescalonar (sangramento)', on: false },
+      { id: 'estat', label: 'Estatina alta intensidade', on: false }, { id: 'ezet', label: 'Ezetimiba', on: false }, { id: 'pcsk9', label: 'iPCSK9 ou inclisirana', on: false },
+      { id: 'bb', label: 'Betabloqueador', on: false }, { id: 'dm', label: 'iSGLT2 ou GLP-1', on: false }, { id: 'reab', label: 'Reabilitação', on: false }, { id: 'cessar', label: 'Cessar tabagismo', on: false }
+    ],
+    telaId: ['ctx', 'evento'], telaSubj: ['ang', 'sint', 'sangr'], telaEx: ['puncao'], telaExames: ['ldl', 'metaldl'],
+    telaCd: ['dapt', 'mono', 'desesc', 'estat', 'ezet', 'pcsk9', 'bb', 'dm', 'reab', 'cessar'],
+    subj: ['S: {ang}{?sint:; refere {sint}}.{?@nega.sint: Nega {@nega.sint}.}', '{?sangr:Sangramento: ___.|Sem sangramentos com os antitrombóticos.}'],
+    exame: [ACV, AR, MMII, ['puncao', 'Sítio de punção sem hematoma, sopro ou pseudoaneurisma, com pulso distal presente.']],
+    exames: [['@t.ldl', 'LDL {@t.ldl} mg/dL{?metaldl!=nd: (meta < {metaldl} mg/dL)}.']],
+    impressao: ['Impressão: {ctx}{?@t.evento: ({@t.evento})}, {ang}.'],
+    conduta: [
+      ['dapt', 'Mantenho dupla antiagregação até __/__/____.'],
+      ['mono', 'Dupla antiagregação completada: suspendo o inibidor de P2Y12 e mantenho AAS 100 mg/dia.'],
+      ['desesc', 'Alto risco de sangramento: monoterapia com ___ a partir de ___.'],
+      ['estat', 'Estatina de alta intensidade: ___.'],
+      ['ezet', 'Associo ezetimiba 10 mg/dia.'],
+      ['pcsk9', 'Inibidor de PCSK9 ou inclisirana: ___.'],
+      ['bb', 'Betabloqueador: ___.'],
+      ['dm', 'iSGLT2 ou agonista de GLP-1 (DM2 com DCV): ___.'],
+      ['reab', 'Encaminho para reabilitação cardiovascular.'],
+      ['cessar', 'Cessação do tabagismo: ___.']
+    ],
+    info: 'Após SCA: dupla antiagregação por 12 meses se não houver alto risco de sangramento; com alto risco, monoterapia (inibidor de P2Y12 ou AAS) depois de 1 a 3 meses; com anticoagulação, dupla antiagregação abreviada (1 a 4 semanas), depois DOAC com clopidogrel e DOAC isolado aos 12 meses. Estatina de alta intensidade; fora da meta, ezetimiba e depois inibidor de PCSK9 ou ácido bempedoico. Betabloqueador por tempo indeterminado se FEVE ≤ 40%, angina ou arritmia; com FEVE > 40% e sem outra indicação, REDUCE-AMI e REBOOT não mostraram benefício.'
+  }));
+
+  // ---- valvopatia ----
+  M.push(amb({
+    id: 'valv', nome: 'valvopatias', titulo: 'Consulta de valvopatia', botao: 'Valvopatia', eco: true,
+    sint: [S_DISP, S_DOR, S_SINC, S_PALP, S_EDEMA],
+    probSug: ['Estenose aórtica', 'Insuficiência mitral', 'Insuficiência aórtica', 'Prótese valvar', 'FA', 'HAS', 'IC'],
+    opcoes: [
+      { id: 'lesao', label: 'Lesão', padrao: 'eao', valores: [
+        ['eao', 'EAo', 'estenose aórtica'], ['iao', 'IAo', 'insuficiência aórtica'], ['em', 'EM', 'estenose mitral'], ['im', 'IM', 'insuficiência mitral'],
+        ['it', 'IT', 'insuficiência tricúspide'], ['pbio', 'Prótese biológica', 'prótese biológica em posição ___'], ['pmec', 'Prótese mecânica', 'prótese mecânica em posição ___']] },
+      { id: 'grav', label: 'Gravidade', se: 'lesao=eao,iao,em,im,it', padrao: 'mod', valores: [['leve', 'Leve', 'leve'], ['mod', 'Moderada', 'moderada'], ['imp', 'Importante', 'importante']] },
+      { id: 'funcao', label: 'Prótese', se: 'lesao=pbio,pmec', padrao: 'normo', valores: [['normo', 'Normofuncionante', 'normofuncionante'], ['disf', 'Com disfunção', 'com disfunção: ___']] }
+    ],
+    campos: [
+      { id: 'etio', label: 'Etiologia', ph: 'degenerativa', se: 'lesao=eao,iao,em,im,it' },
+      { id: 'sopro', label: 'Sopro', ph: 'sistólico ejetivo ++/6 em foco aórtico' },
+      { id: 'inr', label: 'INR', curto: true, se: 'lesao=pmec' }
+    ],
+    chips: [{ id: 'aco', label: 'Anticoagulado', on: false }, { id: 'odonto', label: 'Saúde bucal em dia', on: false }],
+    chipsCd: [
+      { id: 'ecoctl', label: 'Eco de controle', on: false }, { id: 'heart', label: 'Heart Team', on: false },
+      { id: 'inrc', label: 'Ajuste de varfarina', on: false, se: 'lesao=pmec' }, { id: 'odontoe', label: 'Encaminhar ao dentista', on: false }, { id: 'endo', label: 'Profilaxia de endocardite', on: false }
+    ],
+    telaId: ['lesao', 'grav', 'funcao', 'etio'], telaSubj: ['sint', 'inr', 'aco', 'odonto'], telaEx: ['sopro'],
+    telaCd: ['ecoctl', 'heart', 'inrc', 'odontoe', 'endo'],
+    subj: [S_LINHA, ['lesao=pmec', 'Em uso de varfarina, INR {@t.inr}, sem sangramentos.'], ['aco&lesao!=pmec', 'Anticoagulad{o|a} com ___, sem sangramentos.'], ['odonto', 'Avaliação odontológica em dia.']],
+    exame: ['ACV: {?irreg:ritmo cardíaco irregular|RCR} 2T{?@t.sopro:, sopro {@t.sopro}|, BNF, sem sopros}{?lesao=pmec:, clique de prótese normofonético}. {?tjp:TJP a 45°: ___.|Sem TJP a 45°.}', AR, MMII],
+    impressao: ['Impressão: {lesao}{?lesao=eao,iao,em,im,it: {grav}}{?lesao=pbio,pmec: {funcao}}{?@t.etio:, de etiologia {@t.etio}}, {?sint:sintomátic{o|a}|assintomátic{o|a}}.'],
+    conduta: [
+      ['ecoctl', 'Ecocardiograma de controle em ___ meses.'],
+      ['heart', 'Discussão no Heart Team: indicação de intervenção ___.'],
+      ['inrc&lesao=pmec', 'Varfarina: INR alvo ___; ajuste: ___.'],
+      ['odontoe', 'Encaminho para avaliação odontológica.'],
+      ['endo', 'Orientad{o|a} sobre profilaxia de endocardite antes de procedimentos dentários.']
+    ],
+    info: 'Lesão importante com sintomas, ou assintomática com disfunção de VE, dilatação progressiva ou hipertensão pulmonar: discutir intervenção no Heart Team. Prótese mecânica: varfarina (DOAC é contraindicado). Profilaxia de endocardite antes de procedimento dentário só no alto risco, como prótese valvar ou endocardite prévia.'
+  }));
+
+  // ---- arritmia e FA ----
+  M.push(amb({
+    id: 'fa', nome: 'arritmias', titulo: 'Consulta de arritmia e FA', botao: 'FA', eco: true,
+    sint: [S_PALP, S_DISP, S_SINC, S_DOR],
+    probSug: ['FA', 'Flutter atrial', 'HAS', 'IC', 'DM2', 'AVC prévio', 'DRC'],
+    opcoes: [
+      { id: 'tipo', label: 'FA', padrao: 'perm', valores: [['parox', 'Paroxística', 'paroxística'], ['pers', 'Persistente', 'persistente'], ['perm', 'Permanente', 'permanente']] },
+      { id: 'ritmo', label: 'Ritmo hoje', padrao: 'fa', valores: [['sin', 'Sinusal', 'ritmo sinusal'], ['fa', 'FA', 'FA'], ['flu', 'Flutter', 'flutter']] },
+      { id: 'estr', label: 'Estratégia', padrao: 'fc', valores: [['fc', 'Controle de FC', 'controle de frequência'], ['rit', 'Controle de ritmo', 'controle de ritmo']] },
+      { id: 'ehra', label: 'EHRA', padrao: '1', valores: [['1', 'I', 'I'], ['2', 'II', 'II'], ['3', 'III', 'III'], ['4', 'IV', 'IV']] },
+      { id: 'aco', label: 'Anticoagulante', padrao: 'nd', valores: [
+        ['nd', '—', '___'], ['apix', 'Apixabana', 'apixabana ___ mg 12/12 h'], ['riva', 'Rivaroxabana', 'rivaroxabana ___ mg/dia'],
+        ['dabi', 'Dabigatrana', 'dabigatrana ___ mg 12/12 h'], ['edox', 'Edoxabana', 'edoxabana ___ mg/dia'], ['varf', 'Varfarina', 'varfarina (INR ___)'], ['sem', 'Sem ACO', 'sem anticoagulação']] }
+    ],
+    campos: [{ id: 'chads', label: 'CHA2DS2-VA', curto: true }, { id: 'hasbled', label: 'HAS-BLED', curto: true }],
+    chips: [{ id: 'sangr', label: 'Sangramento', on: false }],
+    chipsCd: [
+      { id: 'manaco', label: 'Manter ACO', on: true }, { id: 'iniaco', label: 'Iniciar ACO', on: false }, { id: 'doseaj', label: 'Dose pela função renal', on: false },
+      { id: 'ctrlfc', label: 'Controle de FC', on: false }, { id: 'ctrlrit', label: 'Controle de ritmo', on: false }, { id: 'abl', label: 'Ablação', on: false }, { id: 'holter', label: 'Holter', on: false }
+    ],
+    telaId: ['tipo', 'ritmo', 'estr'], telaSubj: ['ehra', 'sint', 'sangr'], telaImp: ['chads', 'hasbled', 'aco'],
+    telaCd: ['manaco', 'iniaco', 'doseaj', 'ctrlfc', 'ctrlrit', 'abl', 'holter'],
+    subj: ['S: EHRA {ehra}{?sint:; refere {sint}}.{?@nega.sint: Nega {@nega.sint}.}', '{?sangr:Sangramento: ___.|Sem sangramentos.}'],
+    exame: ['ACV: {?ritmo=fa:ritmo cardíaco irregular|{?irreg:ritmo cardíaco irregular|RCR}} 2T BNF, {?sopro:sopro ___|sem sopros}. {?tjp:TJP a 45°: ___.|Sem TJP a 45°.}', AR, MMII],
+    impressao: ['Impressão: FA {tipo}, hoje em {ritmo}, estratégia de {estr}{?@t.chads:, CHA2DS2-VA {@t.chads}}{?@t.hasbled:, HAS-BLED {@t.hasbled}}; {aco}.'],
+    conduta: [
+      ['manaco&aco!=sem', 'Mantenho a anticoagulação ({aco}).'],
+      ['iniaco', 'Inicio anticoagulação: ___.'],
+      ['doseaj', 'Dose do DOAC conferida pela função renal (ClCr ___ mL/min), idade e peso.'],
+      ['ctrlfc', 'Controle de FC: ___.'],
+      ['ctrlrit', 'Controle de ritmo: ___.'],
+      ['abl', 'Encaminho para avaliação de ablação.'],
+      ['holter', 'Solicito Holter de 24 h.']
+    ],
+    info: 'ESC 2024: risco de AVC pelo CHA2DS2-VA (o sexo feminino deixou de pontuar); anticoagular se ≥ 2 e considerar se 1. DOAC é preferível à varfarina, exceto em prótese mecânica e estenose mitral moderada a importante. HAS-BLED serve para corrigir fatores de sangramento, não para suspender a anticoagulação. Controle de ritmo precoce reduziu eventos cardiovasculares (EAST-AFNET 4).'
+  }));
+
+  // ---- hipertensão ----
+  M.push(amb({
+    id: 'has', nome: 'hipertensão', titulo: 'Consulta de hipertensão', botao: 'HAS',
+    sint: [['cef', 'Cefaleia', 'cefaleia ___', 'cefaleia'], S_DOR, S_DISP, S_PALP, S_EDEMA],
+    probSug: ['HAS', 'HAS resistente', 'DM2', 'Dislipidemia', 'Obesidade', 'DRC', 'Apneia do sono'],
+    opcoes: [
+      { id: 'ctrl', label: 'Controle', padrao: 'sim', valores: [['sim', 'Controlada', 'controlada'], ['nao', 'Não controlada', 'não controlada']] },
+      { id: 'metapa', label: 'Meta de PA', padrao: '130', valores: [['130', '< 130/80', '< 130/80 mmHg'], ['140', '< 140/90', '< 140/90 mmHg'], ['ind', 'Individual', 'individualizada: ___']] }
+    ],
+    campos: [{ id: 'mrpa', label: 'MRPA ou MAPA', ph: 'média 128 x 82 mmHg' }],
+    chips: [{ id: 'ronco', label: 'Ronco ou apneia', on: false }],
+    chipsCd: [
+      { id: 'resist', label: 'HAS resistente', on: false }, { id: 'loa', label: 'Lesão de órgão-alvo', on: false }, { id: 'secund', label: 'Causa secundária', on: false },
+      { id: 'espiro', label: 'Espironolactona', on: false }, { id: 'mapa', label: 'MAPA', on: false }, { id: 'mrpac', label: 'MRPA', on: false },
+      { id: 'psg', label: 'Polissonografia', on: false }, { id: 'sal', label: 'Sal e atividade física', on: false }
+    ],
+    telaSubj: ['sint', 'mrpa', 'ronco'], telaImp: ['ctrl', 'metapa', 'resist', 'loa', 'secund'],
+    telaCd: ['espiro', 'mapa', 'mrpac', 'psg', 'sal'],
+    subj: [S_LINHA, ['@t.mrpa', 'Medidas fora do consultório: {@t.mrpa}.'], ['ronco', 'Ronco ou apneia presenciada: ___.']],
+    impressao: ['Impressão: HAS {ctrl}{?resist:, com critérios de HAS resistente}{?loa:, com lesão de órgão-alvo: ___}{?secund:, em investigação de causa secundária: ___}. Meta de PA {metapa}.'],
+    conduta: [
+      ['espiro', 'Associo espironolactona 25 mg/dia, com K e Cr em 2 a 4 semanas.'],
+      ['mapa', 'Solicito MAPA de 24 h.'],
+      ['mrpac', 'MRPA por 7 dias antes do retorno.'],
+      ['psg', 'Solicito polissonografia.'],
+      ['sal', 'Dieta com menos de 2 g de sódio por dia e atividade física regular.']
+    ],
+    info: 'SBC HAS 2025: meta < 130/80 mmHg para todos os hipertensos (se não tolerada, o menor valor tolerável). HAS resistente: fora da meta com três classes em dose otimizada, uma delas diurético; antes, confirmar a adesão e afastar efeito do avental branco com MAPA ou MRPA. Espironolactona é a quarta droga preferida (PATHWAY-2). Sódio < 2 g/dia.'
+  }));
+
+  // ---- cardiometabolismo ----
+  M.push(amb({
+    id: 'cmet', nome: 'cardiometabolismo', titulo: 'Consulta de cardiometabolismo', botao: 'Cardiometabolismo', ca: true,
+    sint: [S_DOR, S_DISP, S_PALP, S_EDEMA, S_CLAUD],
+    probSug: ['Obesidade', 'DM2', 'Dislipidemia', 'HAS', 'Esteatose hepática (MASLD)', 'Apneia do sono', 'DRC', 'Pré-diabetes'],
+    opcoes: [
+      { id: 'dieta', label: 'Dieta', padrao: 'nd', valores: [['nd', 'Não citar', ''], ['ok', 'Adequada', 'adequada'], ['irreg', 'Irregular', 'irregular: ___']] },
+      { id: 'afis', label: 'Atividade física', padrao: 'nd', valores: [['nd', 'Não citar', ''], ['150', '≥ 150 min/sem', '150 min por semana ou mais'], ['menos', '< 150 min/sem', 'abaixo de 150 min por semana'], ['sed', 'Sedentário', 'sedentári{o|a}']] },
+      META_LDL,
+      { id: 'metaa1c', label: 'Meta de HbA1c', padrao: 'nd', valores: [['nd', 'Não citar', ''], ['7', '< 7%', '7'], ['8', '< 8%', '8']] },
+      { id: 'estado', label: 'Metas', padrao: 'fora', valores: [['metas', 'Nas metas', 'dentro das metas'], ['fora', 'Fora das metas', 'fora das metas: ___']] }
+    ],
+    campos: [{ id: 'ldl', label: 'LDL', curto: true, de: 'ldl' }, { id: 'a1c', label: 'HbA1c (%)', curto: true, de: 'a1c' }],
+    chips: [{ id: 'hipogl', label: 'Hipoglicemias', on: false }, { id: 'gi', label: 'Efeitos GI', on: false }, { id: 'mialg', label: 'Mialgia', on: false }],
+    chipsEx: [{ id: 'acant', label: 'Acantose', on: false }, { id: 'xant', label: 'Xantelasma', on: false }, { id: 'pes', label: 'Pés (DM)', on: false }],
+    chipsCd: [
+      { id: 'estat', label: 'Intensificar estatina', on: false }, { id: 'ezet', label: 'Ezetimiba', on: false }, { id: 'pcsk9', label: 'iPCSK9 ou inclisirana', on: false },
+      { id: 'glp1', label: 'GLP-1 ou tirzepatida', on: false }, { id: 'isglt2', label: 'iSGLT2', on: false }, { id: 'metf', label: 'Metformina', on: false },
+      { id: 'pesoalvo', label: 'Meta de peso', on: false }, { id: 'nutri', label: 'Nutrição', on: false }, { id: 'psg', label: 'Polissonografia', on: false }, { id: 'lpa', label: 'Lp(a)', on: false }
+    ],
+    telaSubj: ['sint', 'dieta', 'afis', 'hipogl', 'gi', 'mialg'], telaEx: ['acant', 'xant', 'pes'], telaExames: ['ldl', 'metaldl', 'a1c', 'metaa1c'], telaImp: ['estado'],
+    telaCd: ['estat', 'ezet', 'pcsk9', 'glp1', 'isglt2', 'metf', 'pesoalvo', 'nutri', 'psg', 'lpa'],
+    subj: [S_LINHA, ['dieta!=nd', 'Dieta {dieta}.'], ['afis!=nd', 'Atividade física: {afis}.'], ['hipogl', 'Hipoglicemias: ___.'], ['gi', 'Efeitos gastrointestinais: ___.'], ['mialg', 'Mialgia: ___ (CK ___).']],
+    exame: [ACV, AR, MMII, ['acant', 'Acantose nigricans: ___.'], ['xant', 'Xantelasma: ___.'], ['pes', 'Pés: pele íntegra, sem úlceras, monofilamento preservado.']],
+    exames: ['Painel de metas: PA {PAS} x {PAD} mmHg (meta < 130/80){?@t.ldl: · LDL {@t.ldl} mg/dL{?metaldl!=nd: (meta < {metaldl})}}{?@t.a1c: · HbA1c {@t.a1c}%{?metaa1c!=nd: (meta < {metaa1c}%)}}{?@imc: · IMC {@imc} kg/m²}.'],
+    impressao: ['Impressão: {@probnomes}; {estado}.'],
+    conduta: [
+      ['estat', 'Intensifico a estatina: ___.'],
+      ['ezet', 'Associo ezetimiba 10 mg/dia.'],
+      ['pcsk9', 'Inibidor de PCSK9 ou inclisirana: ___.'],
+      ['glp1', 'Agonista de GLP-1 ou tirzepatida: ___, com titulação conforme a tolerância.'],
+      ['isglt2', 'iSGLT2: ___.'],
+      ['metf', 'Metformina: ___.'],
+      ['pesoalvo', 'Meta de perda de ___ kg (___%) até o retorno.'],
+      ['nutri', 'Encaminho para nutrição.'],
+      ['psg', 'Solicito polissonografia.'],
+      ['lpa', 'Solicito Lp(a), dosagem única na vida.']
+    ],
+    info: 'No DM2 com DCV aterosclerótica, DRC ou IC, iSGLT2 e agonista de GLP-1 têm benefício comprovado independentemente da HbA1c. Semaglutida reduziu eventos cardiovasculares em pessoas com obesidade e DCV sem diabetes (SELECT). Lp(a): dosar uma vez na vida. HbA1c: meta < 7% na maioria, menos estrita no idoso frágil. Metas de LDL por categoria de risco estão na aba Recomendações.'
+  }));
+
+  // ---- miocardiopatias ----
+  M.push(amb({
+    id: 'mio', nome: 'miocardiopatias', titulo: 'Consulta de miocardiopatias', botao: 'Miocardiopatia', eco: true,
+    sint: [S_DOR, S_PALP, S_SINC, S_EDEMA],
+    probSug: ['Miocardiopatia hipertrófica', 'Miocardiopatia dilatada', 'Doença de Chagas', 'Amiloidose ATTR', 'FA', 'IC', 'Portador de CDI'],
+    opcoes: [
+      { id: 'tipo', label: 'Miocardiopatia', padrao: 'cmh', valores: [
+        ['cmh', 'Hipertrófica', 'miocardiopatia hipertrófica'], ['dil', 'Dilatada', 'miocardiopatia dilatada'], ['chagas', 'Chagásica', 'miocardiopatia chagásica'],
+        ['attr', 'Amiloidose ATTR', 'amiloidose cardíaca ATTR'], ['al', 'Amiloidose AL', 'amiloidose cardíaca AL'], ['restr', 'Restritiva', 'miocardiopatia restritiva'],
+        ['avd', 'Arritmogênica', 'miocardiopatia arritmogênica'], ['nc', 'Não compactada', 'miocardiopatia não compactada']] },
+      NYHA
+    ],
+    campos: [
+      { id: 'grad', label: 'Gradiente VSVE (mmHg)', curto: true, se: 'tipo=cmh' },
+      { id: 'holter', label: 'Holter', ph: 'TVNS ___, ___ ESV em 24 h' },
+      { id: 'rm', label: 'RM', ph: 'realce tardio ___' },
+      { id: 'gen', label: 'Teste genético', ph: 'variante ___' }
+    ],
+    chips: [{ id: 'cdi', label: 'Portador de CDI', on: false }, { id: 'choque', label: 'Choque do CDI', on: false, se: 'cdi' }, { id: 'famms2', label: 'Morte súbita na família', on: false }, { id: 'rastreio', label: 'Rastreio familiar feito', on: false }],
+    chipsCd: [
+      { id: 'holterc', label: 'Holter', on: false }, { id: 'rmc', label: 'RM', on: false }, { id: 'rastrc', label: 'Rastreio familiar', on: false },
+      { id: 'cdic', label: 'Discutir CDI', on: false }, { id: 'tafa', label: 'Tafamidis', on: false, se: 'tipo=attr' }, { id: 'desid', label: 'Evitar desidratação', on: false, se: 'tipo=cmh' }
+    ],
+    telaId: ['tipo'], telaSubj: ['nyha', 'sint', 'cdi', 'choque', 'famms2', 'rastreio'], telaExames: ['grad', 'holter', 'rm', 'gen'],
+    telaCd: ['holterc', 'rmc', 'rastrc', 'cdic', 'tafa', 'desid'],
+    subj: ['S: classe funcional NYHA {nyha}{?sint:; refere {sint}}.{?@nega.sint: Nega {@nega.sint}.}', ['cdi', 'Portador de CDI{?choque:, com choque em ___|, sem choques}.'], ['famms2', 'História familiar de morte súbita: ___.'], ['rastreio', 'Rastreio familiar realizado: ___.']],
+    exames: [['@t.holter', 'Holter: {@t.holter}.'], ['@t.rm', 'RM cardíaca: {@t.rm}.'], ['@t.gen', 'Teste genético: {@t.gen}.']],
+    impressao: ['Impressão: {tipo}, NYHA {nyha}{?tipo=cmh&@t.grad:, gradiente na VSVE de {@t.grad} mmHg}.'],
+    conduta: [
+      ['holterc', 'Solicito Holter de 24 h para estratificação de morte súbita.'],
+      ['rmc', 'Solicito RM cardíaca com realce tardio.'],
+      ['rastrc', 'Rastreio dos parentes de 1º grau com ECG e ecocardiograma.'],
+      ['cdic', 'Discussão de CDI: risco de morte súbita ___.'],
+      ['tafa&tipo=attr', 'Tafamidis: ___.'],
+      ['desid&tipo=cmh', 'Evitar desidratação e vasodilatadores.']
+    ],
+    info: 'CMH: estratificar o risco de morte súbita (HCM Risk-SCD na ESC; fatores de risco maiores na AHA) com Holter e RM, e rastrear os parentes de 1º grau com ECG e eco. CMH obstrutiva: evitar desidratação e vasodilatadores. Amiloidose ATTR: tafamidis reduziu mortalidade e internação cardiovascular (ATTR-ACT).'
+  }));
+
+  // ---- pós-transplante ----
+  M.push(amb({
+    id: 'tx', nome: 'transplante cardíaco', titulo: 'Consulta pós-transplante cardíaco', botao: 'Pós-transplante',
+    sint: [S_DISP, S_PALP, S_SINC, S_EDEMA, ['febre', 'Febre ou infecção', 'febre ou sintomas infecciosos ___', 'febre ou sintomas infecciosos']],
+    probSug: ['Transplante cardíaco', 'HAS', 'DM pós-transplante', 'DRC', 'Dislipidemia'],
+    campos: [
+      { id: 'meses', label: 'Meses de transplante', curto: true },
+      { id: 'niveis', label: 'Níveis séricos', ph: 'tacrolimo ___ ng/mL' },
+      { id: 'biopsia', label: 'Última biópsia', ph: 'ISHLT ___ em __/__' }
+    ],
+    chips: [{ id: 'efeitos', label: 'Efeitos adversos', on: false }],
+    chipsEx: [{ id: 'pele', label: 'Lesão de pele', on: false }],
+    chipsCd: [
+      { id: 'rejeicao', label: 'Suspeita de rejeição', on: false }, { id: 'imuno', label: 'Ajustar imunossupressão', on: false }, { id: 'biopc', label: 'Biópsia', on: false },
+      { id: 'profil', label: 'Profilaxias', on: false }, { id: 'vacinas', label: 'Vacinas', on: false }, { id: 'derm', label: 'Dermatologia', on: false }, { id: 'dve', label: 'Rastreio de DVE', on: false }
+    ],
+    telaId: ['meses'], telaSubj: ['sint', 'efeitos'], telaEx: ['pele'], telaExames: ['niveis', 'biopsia'], telaImp: ['rejeicao'],
+    telaCd: ['imuno', 'biopc', 'profil', 'vacinas', 'derm', 'dve'],
+    subj: [S_LINHA, ['efeitos', 'Efeitos adversos da imunossupressão: ___.']],
+    exame: [ACV, AR, MMII, ['pele', 'Pele: lesão suspeita ___.']],
+    exames: [['@t.niveis', 'Níveis séricos: {@t.niveis}.'], ['@t.biopsia', 'Última biópsia endomiocárdica: {@t.biopsia}.']],
+    impressao: ['Impressão: pós-transplante cardíaco{?@t.meses: há {@t.meses} meses}, {?rejeicao:com suspeita de rejeição: ___|sem sinais clínicos de rejeição}.'],
+    conduta: [
+      ['imuno', 'Imunossupressão: ___, conforme o nível sérico.'],
+      ['biopc', 'Biópsia endomiocárdica: ___.'],
+      ['profil', 'Profilaxias conforme a fase do transplante: ___.'],
+      ['vacinas', 'Vacinas inativadas em dia; vacinas de vírus vivo são contraindicadas.'],
+      ['derm', 'Avaliação dermatológica anual.'],
+      ['dve', 'Rastreio de doença vascular do enxerto: ___.']
+    ],
+    info: 'Imunossupressão guiada pelo nível sérico e pelo tempo de transplante. Vacinas de vírus vivo são contraindicadas. Doença vascular do enxerto é a principal causa de perda tardia do enxerto, com rastreio periódico. Câncer de pele é a neoplasia mais comum depois do transplante.'
+  }));
+
+  // ---- risco cirúrgico (mesma base do parecer pré-operatório do montador, para o ambulatório) ----
+  const preop = (window.PRONT && window.PRONT.cenarios || []).find(c => c.id === 'preop') || {};
+  const recPreop = ((preop.blocos || []).find(b => b.id === 'rec') || {}).linhas;
+  M.push({
+    id: 'ed-amb-preop', titulo: 'Avaliação cardiovascular pré-operatória', botao: 'Pré-operatório',
+    colar: ['ontem', 'lab', 'eco'], rotuloOntem: 'Última consulta ou encaminhamento', phOntem: 'Cole a última consulta: idade, antecedentes, medicações, peso e altura entram sozinhos.',
+    vitais: 'amb', prob: 'amb', probSug: ['HAS', 'DM2', 'DAC', 'IC', 'FA', 'DRC', 'AVC prévio', 'Valvopatia'],
+    info: preop.info, alertas: preop.alertas,
+    opcoes: [
+      { id: 'carater', label: 'Cirurgia', padrao: 'elet', valores: [['elet', 'Eletiva', 'eletiva'], ['tempo', 'Tempo-sensível', 'tempo-sensível'], ['urg', 'Urgência', 'de urgência']] },
+      { id: 'riscocir', label: 'Risco do procedimento', padrao: 'elev', valores: [['baixo', 'Baixo (< 1%)', 'baixo'], ['elev', 'Elevado (≥ 1%)', 'elevado']] },
+      { id: 'cf', label: 'Capacidade funcional', padrao: 'boa', valores: [['boa', '≥ 4 METs', 'boa, com 4 METs ou mais (___)'], ['baixa', '< 4 METs', 'baixa, com menos de 4 METs (___)'], ['ind', 'Indeterminada', 'indeterminada (___)']] },
+      { id: 'concl', label: 'Conclusão', padrao: 'seguir', valores: [['seguir', 'Prosseguir', 'seguir'], ['exame', 'Exame antes', 'exame'], ['adiar', 'Adiar', 'adiar']] }
+    ],
+    listas: (preop.listas || []).map(l => Object.assign({}, l)),
+    chips: [
+      { id: 'ativa', label: 'Condição cardíaca instável', on: false }, { id: 'stent', label: 'Stent coronário', on: false },
+      { id: 'sopro', label: 'Sopro', on: false }, { id: 'bnp', label: 'BNP/NT-proBNP', on: false }, { id: 'trop', label: 'Troponina pós-operatória', on: false }
+    ],
+    campos: [
+      IDADE,
+      { id: 'cirurgia', label: 'Cirurgia proposta', ph: 'colecistectomia videolaparoscópica' },
+      { id: 'datacir', label: 'Data prevista', curto: true, ph: 'dd/mm' },
+      MEDS
+    ].concat(CAMPOS_EXAMES),
+    tela: ['#Cirurgia', 'idade', 'cirurgia', 'datacir', 'carater', 'riscocir', 'cf', 'ativa', 'stent', '#Medicações', 'meds', 'med', '#Exame', 'sopro', '#Exames e risco', 'ecg', 'exames', 'bnp', 'rcri', '#Conclusão', 'concl', 'trop'],
+    blocos: [
+      { titulo: 'Identificação', linhas: [
+        'Ambulatório de risco cirúrgico — avaliação cardiovascular pré-operatória — {@data}',
+        'Paciente de {@t.idade} anos, encaminhad{o|a} para avaliação antes de {@t.cirurgia}, cirurgia {carater} de risco {riscocir}{?@t.datacir:, prevista para {@t.datacir}}.',
+        'Antecedentes: {@diag}.',
+        ['stent', 'ICP com stent ___ em __/__/____ (há ___ meses), no contexto de ___.'],
+        'Medicações em uso: {@meds}.',
+        'Capacidade funcional {cf}.',
+        '{?ativa:Condição cardíaca instável: ___.|Sem angina, IC descompensada, arritmia ou valvopatia sintomática.}'
+      ] },
+      { titulo: 'Exame', linhas: ['O: BEG, LOC, MUC, eupneic{o|a}.', '{@sva}', 'ACV: RCR 2T BNF, {?sopro:sopro ___|sem sopros}. Sem TJP a 45°.', AR, 'MMII: sem edemas.'] },
+      { titulo: 'Exames e risco', linhas: EXAMES.concat([
+        ['bnp', 'Peptídeo natriurético: ___.'],
+        ['!@t.ecg&!@labsamb&!@eco&!@t.exames', 'Sem exames trazidos.'],
+        '{@rcri}',
+        'Impressão: risco cardiovascular perioperatório ___.'
+      ]) },
+      { titulo: 'Recomendações', cab: 'Recomendações:', num: true, linhas: recPreop || ['Do ponto de vista cardiovascular, ___.'] }
+    ]
+  });
+
+  // ---- setor e situações ----
+  E.setores.push({ id: 'amb', label: 'Ambulatório', padrao: 'amb-geral' });
+  [['geral', 'Geral'], ['ic', 'IC'], ['dac', 'Coronária'], ['valv', 'Valvopatia'], ['fa', 'Arritmia e FA'], ['has', 'Hipertensão'],
+    ['cmet', 'Cardiometabolismo'], ['mio', 'Miocardiopatias'], ['tx', 'Transplante'], ['preop', 'Risco cirúrgico']].forEach(([id, label]) =>
+    E.situacoes.push({ id: 'amb-' + id, label, setores: ['amb'], modelos: { amb: ['ed-amb-' + id] } }));
+  M.forEach(m => E.modelos.push(m));
+})();
+
 </script>
   <script>
 // Aba "Prontuário" (id evodia). Fase A (evolução diária na UTI) e Fase B (setores e situações), 15/11/2026.
@@ -18275,7 +18768,8 @@ window.PROTOCOLOS = [
       dva: [], atb: [], cult: [], disp: [], prob: [], diurese: '', bh: '', par: {}, parOntem: null, supOntem: '',
       pocus: { on: false, vci: '', colap: 'nd', cor: '', pulm: 'nd', derr: true, rev: false },
       outras: '', discutido: '', check: {}, perfil: '',
-      mod: {}, vit: { PAS: '', PAD: '', FC: '', FR: '', SpO2: '', Tax: '', HGT: '' }
+      mod: {}, vit: { PAS: '', PAD: '', FC: '', FR: '', SpO2: '', Tax: '', HGT: '', Peso: '', Alt: '', CA: '' },
+      medsOntem: '', pesoOntem: null, txtEco: ''
     };
     ORDEM.forEach(id => { s.sis[id] = estadoSis(id); });
     s.sis.renal.o.diur = diurPadrao(s.setor);
@@ -18310,6 +18804,13 @@ window.PROTOCOLOS = [
     let cd = m[3].trim().replace(/\.$/, '');
     if (/^_+$/.test(cd)) cd = '';
     return { nome: m[1].trim(), status: (m[2] || '').toLowerCase().replace('resolvida', 'resolvido'), conduta: cd };
+  }
+  // ambulatório: "a; b; c." ou "1. a 2. b" → itens, sem a pontuação do fim
+  function itensAmb(s) {
+    const t = String(s || '').trim();
+    if (!t || /^_+\.?$/.test(t)) return [];
+    const ps = !/;/.test(t) && /(?:^|\s)\d+[.)]\s/.test(t) ? t.split(/(?:^|\s+)\d+[.)]\s+/) : t.split(/\s*;\s*/);
+    return ps.map(x => tira(x).replace(/[.;,]+$/, '')).filter(x => x && !/^_+$/.test(x));
   }
   // separa por vírgula, ponto e vírgula, "+", " e " e quebra de linha, fora de parênteses
   function partes(s) {
@@ -18459,12 +18960,12 @@ window.PROTOCOLOS = [
   const DESDE = /(?:UTI|internad[oa](?: n[ao] \w+)?|no PS|na enfermaria) desde (\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/i;
   function lerNota(txt) {
     const ref = agora();
-    const R = { data: null, utiDesde: '', intEm: '', sint: [], sis: {}, cond: [], prob: [], solto: [] };
+    const R = { data: null, utiDesde: '', intEm: '', sint: [], sis: {}, cond: [], prob: [], solto: [], meds: [], alt: '' };
     let sec = '', visto = false;
     String(txt || '').replace(/\r/g, '').split('\n').forEach(raw => {
       const l = tira(raw);
       if (!l) { if (sec === 'sis:disp' || sec === 'sis:pocus') sec = ''; return; }
-      if (/^(evolu[cç][aã]o|reavalia[cç][aã]o|admiss[aã]o|atendimento no ps)\b/i.test(l)) {
+      if (/^(evolu[cç][aã]o|reavalia[cç][aã]o|admiss[aã]o|atendimento no ps)\b/i.test(l) || (S.setor === 'amb' && /^ambulat[oó]rio\b/i.test(l))) {
         const d = lerData(l, ref);
         if (d) R.data = d;
         const u = l.match(DESDE);
@@ -18477,6 +18978,21 @@ window.PROTOCOLOS = [
         if (m && !R.data) R.data = lerData(m[1], ref);
         sec = '';
         return;
+      }
+      if (S.setor === 'amb') {
+        let ma;
+        if ((ma = l.match(/^(?:diagn[oó]sticos?|hip[oó]teses(?: diagn[oó]sticas)?|hd|comorbidades|antecedentes|problemas)\s*:\s*(.*)$/i))) {
+          sec = 'amb:diag'; visto = true; itensAmb(ma[1]).forEach(x => R.prob.push({ nome: x, status: '', conduta: '' })); return;
+        }
+        if ((ma = l.match(/^(?:medica[cç][oõ]es(?: em uso| de uso cont[ií]nuo)?|medicamentos(?: em uso)?|em uso|muc|prescri[cç][aã]o(?: atual)?)\s*:\s*(.*)$/i))) {
+          sec = 'amb:meds'; visto = true; R.meds.push(...itensAmb(ma[1])); return;
+        }
+        if ((ma = l.match(/\baltura\s*(?:de\s*)?(\d(?:[.,]\d{1,2})?)\s*m\b/i))) R.alt = ma[1].replace('.', ',');
+        if (sec === 'amb:diag' || sec === 'amb:meds') {
+          const it = l.match(/^(?:\d+[.)]|[-•*])\s*(.+)$/);
+          if (it) { itensAmb(it[1]).forEach(x => { if (sec === 'amb:diag') R.prob.push({ nome: x, status: '', conduta: '' }); else R.meds.push(x); }); return; }
+          sec = '';
+        }
       }
       if (/^(problemas|conduta|plano)\b/i.test(l)) { sec = 'cond'; visto = true; return; }
       if (sec === 'cond') {
@@ -18544,7 +19060,7 @@ window.PROTOCOLOS = [
 
   // ---------- aplicar ontem / perfil ----------
   function aplicarOntem(txt) {
-    const keep = { txtSV: S.txtSV, txtLab: S.txtLab, sv: S.sv, lab: S.lab, mod: S.mod, vit: S.vit };
+    const keep = { txtSV: S.txtSV, txtLab: S.txtLab, sv: S.sv, lab: S.lab, mod: S.mod, vit: S.vit, txtEco: S.txtEco };
     S = novo();
     Object.assign(S, keep);
     S.txtOntem = txt;
@@ -18568,6 +19084,9 @@ window.PROTOCOLOS = [
     S.pocus.on = 'pocus' in R.sis;
     S.prob = R.prob.filter(p => p.status !== 'resolvido').map(p => ({ nome: p.nome, status: '', conduta: '', ontem: p.conduta, stOntem: p.status }));
     S.labOntem = R.lab;
+    S.medsOntem = R.meds.join('\n');
+    S.pesoOntem = R.peso || null;
+    if (R.alt && !tira(S.vit.Alt)) S.vit.Alt = R.alt;
   }
   const PERFIS = [['estavel', 'Estável'], ['dva', 'Em DVA'], ['cnaf', 'CNAF'], ['vm', 'VM'], ['hd', 'Hemodiálise']];
   function aplicarPerfil(p) {
@@ -18715,6 +19234,8 @@ window.PROTOCOLOS = [
     if (de === 'prob1') return ps[0] ? tira(ps[0].nome) : '';
     if (de === 'probrest') return juntar(ps.slice(1).map(p => tira(p.nome)));
     if (de === 'desde') { const d = lerData(S.utiDesde, agora()); return d ? dmy(d) : ''; }
+    if (de === 'meds') return String(S.medsOntem || '');
+    if (de === 'ldl' || de === 'a1c') return labAmbValor(de);
     if (de === 'idade') { const m = (String(S.sint || '') + '\n' + String(S.txtOntem || '')).match(/\b(\d{1,3})\s*anos\b/i); return m ? m[1] : ''; }
     return '';
   }
@@ -18728,6 +19249,7 @@ window.PROTOCOLOS = [
     let m;
     if ((m = p.match(/^setor=([\w,]+)$/))) return m[1].split(',').includes(S.setor);
     if ((m = p.match(/^t\.([\w-]+)$/))) return !!tira(valorCampo(sc, st, m[1]));
+    if ((m = p.match(/^nega\.([\w-]+)$/))) return !!negaLista(sc, st, m[1]);
     switch (p) {
       case 'prob': return S.prob.some(x => tira(x.nome));
       case 'probcd': return S.prob.some(x => tira(x.nome) && tira(x.conduta));
@@ -18738,6 +19260,10 @@ window.PROTOCOLOS = [
       case 'dva': return S.dva.some(d => !d.susp);
       case 'vm': return S.sis.resp.o.sup === 'vm';
       case 'lab': return Object.keys(S.lab).length > 0;
+      case 'diag': return S.prob.some(x => tira(x.nome));
+      case 'labsamb': return !!tira(S.txtLab);
+      case 'eco': return !!ecoTexto();
+      case 'imc': return !!imcCalc();
       case 'pocus': return S.pocus.on;
       case 'sint': return !!tira(S.sint);
       case 'dias': return diasInternado(sc, st) !== null;
@@ -18785,6 +19311,88 @@ window.PROTOCOLOS = [
     if (sc.prob === 'alta') return problemasTexto('Problemas na alta da UTI', true);
     return problemasTexto('Problemas e conduta', false);
   }
+  // ---------- ambulatório: sinais vitais com IMC, laboratório e eco colados, sintomas negados ----------
+  function negaLista(sc, st, id) {
+    const ls = (sc.listas || []).find(l => l.id === id);
+    if (!ls) return '';
+    const mk = st.l[id] || [];
+    return juntar(ls.itens.filter(x => !mk.includes(x[0])).map(x => x[3] || x[2] || x[1]));
+  }
+  function altM() { const a = numBR(S.vit.Alt); if (a === null || a <= 0) return null; return a > 3 ? a / 100 : a; }
+  function imcCalc() {
+    const p = numBR(S.vit.Peso), a = altM();
+    if (p === null || p <= 0 || !a) return '';
+    const v = p / (a * a);
+    return v >= 10 && v <= 90 ? fmtBR(v, 1) : '';
+  }
+  const kgTxt = n => fmtBR(n, Number.isInteger(n) ? 0 : 1);
+  function linhaSVAmb() {
+    const v = k => tira(S.vit[k]);
+    const p = ['PA ' + (v('PAS') || '___') + ' x ' + (v('PAD') || '___') + ' mmHg', 'FC ' + (v('FC') || '___') + ' bpm'];
+    if (v('SpO2')) p.push('SpO2 ' + v('SpO2') + '%');
+    const peso = numBR(S.vit.Peso);
+    p.push('Peso ' + (v('Peso') || '___') + ' kg' + (peso !== null && S.pesoOntem && Math.abs(peso - S.pesoOntem) >= 0.1 ? ' (anterior ' + kgTxt(S.pesoOntem) + ' kg)' : ''));
+    const a = altM();
+    if (a) p.push('Altura ' + fmtBR(a, 2) + ' m');
+    const imc = imcCalc();
+    if (imc) p.push('IMC ' + imc + ' kg/m²');
+    if (v('CA')) p.push('CA ' + v('CA') + ' cm');
+    return p.join(' | ');
+  }
+  let labAmbCache = { t: null, ls: null };
+  function labsAmbLinhas() {
+    const t = String(S.txtLab || '').trim();
+    if (!t) return null;
+    if (labAmbCache.t === t) return labAmbCache.ls;
+    let ls = null;
+    try {
+      if (typeof window.parseLabAFIP === 'function') {
+        const r = window.parseLabAFIP(t);
+        ls = r && (Array.isArray(r.linhas) ? r.linhas : r.linha ? [r.linha] : null);
+        if (ls && !ls.length) ls = null;
+      }
+    } catch (e) { ls = null; }
+    labAmbCache = { t, ls };
+    return ls;
+  }
+  function labsAmbTexto() {
+    const t = String(S.txtLab || '').trim();
+    if (!t) return '';
+    const ls = labsAmbLinhas();
+    return ls ? 'Laboratório:\n' + ls.join('\n') : 'Laboratório: ' + t.split('\n').map(tira).filter(Boolean).join(' ');
+  }
+  function labAmbValor(k) {
+    const ls = labsAmbLinhas();
+    const t = ls ? ls.join('\n') : String(S.txtLab || '');
+    const m = t.match(k === 'ldl' ? /\bLDL\s*[:=]?\s*([<>]?\s?\d+(?:[.,]\d+)?)/ : /\bHbA1c\s*[:=]?\s*([<>]?\s?\d+(?:[.,]\d+)?)/);
+    return m ? m[1].replace(/\s/g, '').replace('.', ',') : '';
+  }
+  let ecoCache = { t: null, r: '' };
+  function ecoTexto() {
+    const t = String(S.txtEco || '').trim();
+    if (!t) return '';
+    if (ecoCache.t === t) return ecoCache.r;
+    let r = '';
+    if (/^ECO\s*\(/i.test(t)) r = t.split('\n').map(tira).filter(Boolean).join('\n');
+    else {
+      try {
+        if (typeof window.parseEcoLaudo === 'function') {
+          const e = window.parseEcoLaudo(t, { extras: false });
+          r = e ? String(e.saida || e.linha || '').trim() : '';
+        }
+      } catch (err) { r = ''; }
+    }
+    ecoCache = { t, r };
+    return r;
+  }
+  // RCRI e risco de morte, IAM ou PCR em 30 dias (CCS 2017), como no parecer pré-operatório
+  function rcriTexto(sc, st) {
+    const ls = (sc.listas || []).find(l => l.id === 'rcri');
+    if (!ls) return '';
+    const mk = ls.itens.filter(x => (st.l.rcri || []).includes(x[0]));
+    const n = mk.length;
+    return 'RCRI ' + n + ' (' + (n ? juntar(mk.map(x => x[2] || x[1])) : 'nenhum fator') + '): risco estimado de morte, IAM ou PCR em 30 dias de ' + ['3,9%', '6,0%', '10,1%', '15%'][Math.min(n, 3)] + ' (CCS 2017).';
+  }
   const atbAtivos = () => S.atb.filter(a => !a.susp && tira(a.nome));
   const dispAtivos = () => S.disp.filter(d => !d.ret && tira(d.nome));
   function especial(k, a, sc, st) {
@@ -18793,8 +19401,8 @@ window.PROTOCOLOS = [
       case 'dh': return dmy(ag) + ', ' + hhmm(ag);
       case 'data': return dmy(ag);
       case 'hora': return hhmm(ag);
-      case 'na': return { uti: 'na UTI', enf: 'na enfermaria', ps: 'no PS' }[S.setor];
-      case 'setor': return { uti: 'UTI', enf: 'enfermaria', ps: 'PS' }[S.setor];
+      case 'na': return { uti: 'na UTI', enf: 'na enfermaria', ps: 'no PS', amb: 'no ambulatório' }[S.setor];
+      case 'setor': return { uti: 'UTI', enf: 'enfermaria', ps: 'PS', amb: 'ambulatório' }[S.setor];
       case 't': {
         const cp = (sc.campos || []).find(c => c.id === a);
         const v = valorCampo(sc, st, a);
@@ -18820,6 +19428,14 @@ window.PROTOCOLOS = [
       case 'dias': { const n = diasInternado(sc, st); return n === null ? '___' : n + (n === 1 ? ' dia' : ' dias'); }
       case 'news': { const r = news2(st); return r.falta.length ? '' : 'NEWS2 ' + r.total + ' (risco ' + r.risco + ').'; }
       case 'sint': return String(S.sint || '').split('\n').map(tira).filter(Boolean).join(' ');
+      case 'sva': return linhaSVAmb();
+      case 'imc': return imcCalc() || '___';
+      case 'diag': { const ps = S.prob.filter(p => tira(p.nome)).map(p => tira(p.nome).replace(/[.;]+$/, '')); return ps.length ? ps.join('; ') : '___'; }
+      case 'meds': { const ls = linhasDe(valorCampo(sc, st, 'meds')).map(x => x.replace(/[.;]+$/, '')); return ls.length ? ls.join('; ') : '___'; }
+      case 'labsamb': return labsAmbTexto();
+      case 'eco': return ecoTexto();
+      case 'nega': return negaLista(sc, st, a);
+      case 'rcri': return rcriTexto(sc, st);
       case 'tev': return gen({ nd: '___', enox: 'enoxaparina ___ mg/dia', hnf: 'heparina ___ UI SC de ___/___ h', plena: 'já anticoagulad{o|a} com ___', mec: 'mecânica', ci: 'contraindicada por ___' }[S.sis.hemato.o.tev]);
     }
     return '';
@@ -19006,7 +19622,7 @@ window.PROTOCOLOS = [
       '</nav>';
   }
   function usaVitais(sc) {
-    if (sc.vitais === true) return true;
+    if (sc.vitais === true || sc.vitais === 'amb') return true;
     if (sc.vitais === false || proprio(sc)) return false;
     return /\{(PAS|PAD|FC|FR|SpO2|Tax|HGT)\}/.test(JSON.stringify(sc.blocos || []));
   }
@@ -19024,7 +19640,7 @@ window.PROTOCOLOS = [
     let h = '<section class="ed-card ed-colar"><h3>' + (sc ? 'Colar (opcional)' : '1 · Colar') + '</h3>';
     if (c.includes('ontem')) {
       const rot = sc ? (sc.rotuloOntem || 'Última evolução') : (S.setor === 'ps' ? 'Evolução anterior' : 'Evolução de ontem');
-      const ph = sc ? 'Cole a nota inteira: síntese, problemas, antimicrobianos, dispositivos e culturas entram sozinhos.' : 'Cole a evolução de ontem inteira. No primeiro dia, deixe em branco e escolha um perfil.';
+      const ph = sc ? (sc.phOntem || 'Cole a nota inteira: síntese, problemas, antimicrobianos, dispositivos e culturas entram sozinhos.') : 'Cole a evolução de ontem inteira. No primeiro dia, deixe em branco e escolha um perfil.';
       h += '<label class="ed-lbl" for="ed-ontem">' + esc(rot) + '</label>' +
         '<textarea id="ed-ontem" data-colar="ontem" rows="4" placeholder="' + esc(ph) + '" spellcheck="false">' + esc(S.txtOntem) + '</textarea>' +
         '<div class="ed-lido" aria-live="polite"></div>';
@@ -19033,6 +19649,8 @@ window.PROTOCOLOS = [
       '<textarea id="ed-sv" data-colar="sv" rows="2" placeholder="Sinais vitais 15/11/26 (06:00) a 16/11/26 (05:00): PAS ... PAD ... FC ... Temp ... SatO2 ... Glicemia ..." spellcheck="false">' + esc(S.txtSV) + '</textarea>';
     if (c.includes('lab')) h += '<label class="ed-lbl" for="ed-lab">' + (sc ? 'Exames (opcional)' : 'Exames de hoje (opcional)') + '</label>' +
       '<textarea id="ed-lab" data-colar="lab" rows="2" placeholder="Cole a tela do laboratório ou a linha do Transcrever laudo" spellcheck="false">' + esc(S.txtLab) + '</textarea>';
+    if (c.includes('eco')) h += '<label class="ed-lbl" for="ed-eco">Ecocardiograma (opcional)</label>' +
+      '<textarea id="ed-eco" data-colar="eco" rows="2" placeholder="Cole o laudo do eco: sai no formato do Transcrever, sem IA" spellcheck="false">' + esc(S.txtEco) + '</textarea>';
     if (!sc) h += '<div class="ed-campos">' +
       '<label>Peso <input data-campo="peso" inputmode="decimal" value="' + esc(S.peso) + '" placeholder="kg"> kg</label>' +
       '<label>' + ROT_DESDE[S.setor] + ' <input data-campo="utiDesde" inputmode="numeric" value="' + esc(S.utiDesde) + '" placeholder="dd/mm"></label></div>';
@@ -19075,6 +19693,17 @@ window.PROTOCOLOS = [
     if (!R) {
       el.innerHTML = emModelo() ? '' : '<div class="ed-perfis"><span class="ed-grp-t">Primeiro dia? Comece por um perfil:</span> ' +
         PERFIS.map(p => chipBtn('data-perfil="' + p[0] + '"', p[1], S.perfil === p[0])).join(' ') + '</div>';
+      return;
+    }
+    if (S.setor === 'amb') {
+      const pa = [], id = derivado('idade');
+      if (id) pa.push(id + ' anos');
+      if (R.prob.length) pa.push(R.prob.length + (R.prob.length === 1 ? ' diagnóstico' : ' diagnósticos'));
+      if (R.meds.length) pa.push(R.meds.length + (R.meds.length === 1 ? ' medicação' : ' medicações'));
+      if (R.peso) pa.push('peso ' + kgTxt(R.peso) + ' kg');
+      if (R.alt) pa.push('altura ' + R.alt + ' m');
+      el.innerHTML = '<p class="ed-ok">✓ Consulta ' + esc(R.data ? 'de ' + dmy(R.data) : 'sem data') + ': ' + esc(pa.length ? juntar(pa) : 'nada reconhecido') + '.</p>' +
+        (R.cond.length ? '<details class="ed-info"><summary>Conduta da última consulta (referência, não entra na cópia)</summary><p>' + R.cond.map(esc).join('<br>') + '</p></details>' : '');
       return;
     }
     const n = (x, s, p) => x + ' ' + (x === 1 ? s : p);
@@ -19207,6 +19836,18 @@ window.PROTOCOLOS = [
     return h + '</section>';
   }
 
+  // ambulatório: só a lista de diagnósticos (a conduta fica no modelo)
+  function cardDiag() {
+    const sc = emModelo() || {};
+    let h = '<section class="ed-card"><h3>Diagnósticos</h3>';
+    h += S.prob.map((p, i) => '<div class="ed-row"><input class="ed-in-l" data-prob-nome="' + i + '" value="' + esc(p.nome) + '" placeholder="diagnóstico">' +
+      '<button type="button" class="ed-x" data-prob-del="' + i + '" aria-label="Remover">×</button></div>').join('');
+    h += '<div class="ed-row"><input class="ed-in-l" data-prob-novo placeholder="Novo diagnóstico"><button type="button" class="ed-mini" data-prob-add>+ Diagnóstico</button></div>';
+    const sug = (sc.probSug || []).filter(n => !S.prob.some(p => semAc(p.nome) === semAc(n)));
+    if (sug.length) h += '<div class="ed-chips ed-add">' + sug.map(n => chipBtn('data-prob-sug="' + esc(n) + '"', n, false)).join('') + '</div>';
+    return h + '</section>';
+  }
+
   function corpoEvol() {
     let h = '<section class="ed-card"><h3>Síntese e subjetivo</h3>' +
       (S.R && S.R.sint.length ? '<p class="ed-nota">Veio de ontem: confira a síntese.</p>' : '') +
@@ -19220,7 +19861,15 @@ window.PROTOCOLOS = [
   // ---------- tela dos modelos ----------
   const sisDe = sc => (sc.sis || []).filter(id => SIS[id]);
   const VIT = [['PAS', 'PAS'], ['PAD', 'PAD'], ['FC', 'FC'], ['FR', 'FR'], ['SpO2', 'SpO2'], ['Tax', 'Tax'], ['HGT', 'HGT']];
+  const VIT_AMB = [['PAS', 'PAS'], ['PAD', 'PAD'], ['FC', 'FC'], ['SpO2', 'SpO2'], ['Peso', 'Peso (kg)'], ['Alt', 'Altura (m)']];
   function cardVitais(sc) {
+    if (sc.vitais === 'amb') {
+      const vs = VIT_AMB.concat(sc.ca ? [['CA', 'Cintura (cm)']] : []);
+      return '<section class="ed-card"><h3>Sinais vitais e medidas</h3><div class="ed-vit">' + vs.map(v => {
+        const ph = v[0] === 'Peso' && S.pesoOntem ? 'antes ' + kgTxt(S.pesoOntem) : '';
+        return '<label>' + v[1] + '<input data-vit="' + v[0] + '" inputmode="decimal" value="' + esc(S.vit[v[0]] || '') + '" placeholder="' + esc(ph) + '"></label>';
+      }).join('') + '</div><p class="ed-calc" data-calc-imc></p></section>';
+    }
     let h = '<section class="ed-card"><h3>Sinais vitais</h3>';
     if (S.sv) h += '<p class="ed-nota">Campo vazio usa a faixa da linha colada.</p>';
     h += '<div class="ed-vit">' + VIT.map(v => {
@@ -19269,12 +19918,13 @@ window.PROTOCOLOS = [
   function corpoModelo(sc) {
     const st = selM(sc);
     let h = '';
+    if (sc.prob === 'amb') h += cardDiag();
     if (usaVitais(sc)) h += cardVitais(sc);
     const aj = ajustesHtml(sc, st);
     if (aj) h += '<section class="ed-card ed-aj"><h3>' + esc(sc.titulo) + '</h3>' + aj + '</section>';
     const ss = sisDe(sc);
     if (ss.length) h += '<section class="ed-card"><h3>' + (sc.modoSis === 'piora' ? 'Exame dirigido' : 'Exame') + '</h3>' + ss.map(cardSis).join('') + (sc.pocus ? cardPocus() : '') + '</section>';
-    if (sc.prob) h += cardProb(sc.prob);
+    if (sc.prob && sc.prob !== 'amb') h += cardProb(sc.prob);
     return h;
   }
   function renderCorpo() {
@@ -19318,6 +19968,7 @@ window.PROTOCOLOS = [
       const nr = sisDe(sc).filter(id => !S.sis[id].rev).map(id => CURTO[id]);
       if (nr.length) A.push({ txt: 'Falta conferir (✓): ' + juntar(nr) + '. O que veio da nota colada só vale depois de conferido.' });
     }
+    if (tira(S.txtEco) && !ecoTexto()) A.push({ txt: 'Eco não reconhecido: use o Transcrever laudo e cole a linha pronta, ou escreva em Outros exames.' });
     const n = ((tx || '').match(/___|__\/__/g) || []).length;
     if (n) A.push({ txt: n + (n > 1 ? ' campos em branco (___) no texto.' : ' campo em branco (___) no texto.') });
     return A;
@@ -19366,6 +20017,8 @@ window.PROTOCOLOS = [
       pa.textContent = ppp === null ? '' : 'PAM ' + pam + ' · PP proporcional ' + ppp + '%' + (ppp < 25 ? ' (< 25%: sugere IC < 2,2)' : '');
       pa.classList.toggle('alerta', ppp !== null && ppp < 25);
     }
+    const imcEl = root.querySelector('[data-calc-imc]');
+    if (imcEl) { const im = imcCalc(); imcEl.textContent = im ? 'IMC ' + im + ' kg/m²' : ''; }
     const nw = root.querySelector('[data-news]');
     if (nw && st) nw.innerHTML = newsHtml(st);
   }
@@ -19422,6 +20075,7 @@ window.PROTOCOLOS = [
       }
       if (ds.colar === 'sv') { S.txtSV = t.value; S.sv = lerSV(t.value); }
       if (ds.colar === 'lab') { S.txtLab = t.value; S.lab = lerLab(t.value); }
+      if (ds.colar === 'eco') S.txtEco = t.value;
       if (emModelo()) renderCorpo(); else atualizar();
       return;
     }
@@ -19567,8 +20221,8 @@ window.PROTOCOLOS = [
   // ganchos para teste automatizado (sem efeito no uso normal)
   window.cardioEvoDia = {
     agora(iso) { S.agora = iso; render(); },
-    colar(ontem, sv, lab) {
-      S.txtSV = sv || ''; S.sv = lerSV(S.txtSV); S.txtLab = lab || ''; S.lab = lerLab(S.txtLab);
+    colar(ontem, sv, lab, eco) {
+      S.txtSV = sv || ''; S.sv = lerSV(S.txtSV); S.txtLab = lab || ''; S.lab = lerLab(S.txtLab); S.txtEco = eco || '';
       aplicarOntem(ontem || ''); render();
     },
     texto: () => textoAtual(),
@@ -19741,7 +20395,17 @@ window.PROTOCOLOS = [
      ['Alta da UTI', 'uti', 'alta', 'alta da uti transferencia enfermaria criterios'],
      ['Sumário de alta hospitalar', 'enf', 'alta', 'alta hospitalar sumario reconciliacao medicacoes orientacoes'],
      ['Alta do PS, internação ou transferência', 'ps', 'alta', 'alta ps internacao transferencia alta a pedido regulacao'],
-     ['Constatação de óbito', 'uti', 'obito', 'obito constatacao declaracao de obito do svo iml morte encefalica causa basica']
+     ['Constatação de óbito', 'uti', 'obito', 'obito constatacao declaracao de obito do svo iml morte encefalica causa basica'],
+     ['Ambulatório: consulta de cardiologia', 'amb', 'amb-geral', 'ambulatorio consulta retorno primeira consulta cardiologia geral'],
+     ['Ambulatório: insuficiência cardíaca', 'amb', 'amb-ic', 'ambulatorio consulta retorno ic insuficiencia cardiaca pilares titulacao nyha'],
+     ['Ambulatório: coronariopatia (pós-ICP, pós-IAM)', 'amb', 'amb-dac', 'ambulatorio consulta retorno dac coronaria angioplastia icp iam dupla antiagregacao estatina ldl'],
+     ['Ambulatório: valvopatia', 'amb', 'amb-valv', 'ambulatorio consulta valvopatia estenose aortica insuficiencia mitral protese inr'],
+     ['Ambulatório: arritmia e FA', 'amb', 'amb-fa', 'ambulatorio consulta fa fibrilacao atrial flutter anticoagulacao cha2ds2-va has-bled arritmia'],
+     ['Ambulatório: hipertensão', 'amb', 'amb-has', 'ambulatorio consulta hipertensao has resistente mapa mrpa espironolactona'],
+     ['Ambulatório: cardiometabolismo', 'amb', 'amb-cmet', 'ambulatorio consulta cardiometabolismo obesidade diabetes dislipidemia ldl hba1c glp-1 tirzepatida isglt2 metas'],
+     ['Ambulatório: miocardiopatias', 'amb', 'amb-mio', 'ambulatorio consulta miocardiopatia hipertrofica dilatada chagas amiloidose cdi morte subita'],
+     ['Ambulatório: pós-transplante cardíaco', 'amb', 'amb-tx', 'ambulatorio consulta transplante cardiaco imunossupressao tacrolimo biopsia rejeicao'],
+     ['Ambulatório: risco cirúrgico (pré-operatório)', 'amb', 'amb-preop', 'ambulatorio risco cirurgico pre operatorio avaliacao perioperatoria rcri mets']
     ].forEach(x => IDX.push({ label: x[0], sub: 'Prontuário por setor', type: 'Evolução', kw: x[3],
       run: () => { if (window.cardioEvoDiaAbrir) window.cardioEvoDiaAbrir(x[1], x[2]); else showView('evodia'); } }));
     built = true;
