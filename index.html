@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta name="cardio-build" content="2026-12-19 23:02" />
+  <meta name="cardio-build" content="2026-12-26 00:44" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CardioResidente — Ferramentas para o residente de cardiologia</title>
@@ -1069,6 +1069,204 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
   .ed-setor button { padding: 9px 2px; font-size: 12.5px; }
 }
 
+/* ---------- Reestruturação da navegação (dez/2026) ---------- */
+/* Abas que juntam ferramentas irmãs ganham uma faixa interna:
+   Modelos (Por cenário | Biblioteca anterior), Diagnóstico (Pré → pós-teste | Pré-teste DAC | MBE),
+   Diretrizes (Por tema | O que mudou). */
+.segtabs { display: flex; max-width: 1180px; margin: 0 auto; padding: 0 12px 9px; background: var(--bg-soft); overflow-x: auto; scrollbar-width: none; }
+.segtabs::-webkit-scrollbar { display: none; }
+.segtabs[hidden] { display: none; }
+.segtab { flex: 0 0 auto; background: #fff; border: 1px solid var(--line); margin-left: -1px; padding: 5px 14px; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.segtab:first-child { margin-left: 0; border-radius: 8px 0 0 8px; }
+.segtab:last-child { border-radius: 0 8px 8px 0; }
+.segtab.active { background: #33404d; border-color: #33404d; color: #fff; font-weight: 600; position: relative; z-index: 1; }
+.hub-busca, .gs-fechar, .grid-trocar { display: none; }
+
+/* Busca: com o campo vazio, mostra tudo o que tem no site, por grupo */
+.gs-mapa-tit { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 12px 14px 4px; }
+.gs-mapa-hub { padding: 6px 14px 12px; border-bottom: 1px solid var(--line); }
+.gs-mapa-hub:last-child { border-bottom: 0; }
+.gs-mapa-h { font-weight: 700; font-size: 13.5px; margin-bottom: 7px; color: var(--text); }
+.gs-mapa-abas { display: flex; flex-wrap: wrap; gap: 6px; }
+.gs-mapa-aba { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 18px; padding: 7px 12px; font-size: 13px; cursor: pointer; color: var(--text); }
+.gs-mapa-aba:hover { border-color: var(--accent); }
+.gs-aba { background: #33404d; } .gs-tema { background: #8a3b12; } .gs-radar { background: #0b6e69; }
+
+/* Lista → painel no celular: escolher um item recolhe a lista; "Trocar" reabre */
+@media (max-width: 860px) {
+  .evol-grid.grid-escolhido > .evol-menu { display: none; }
+  .evol-grid.grid-escolhido > .grid-trocar {
+    display: flex; align-items: center; gap: 10px; width: 100%; grid-column: 1 / -1;
+    background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; font-size: 14px; color: var(--text); cursor: pointer; text-align: left; font-family: inherit;
+  }
+  .grid-trocar .gt-ic { font-size: 16px; color: var(--muted); }
+  .grid-trocar .gt-tx { flex: 1 1 auto; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid-trocar .gt-acao { flex: 0 0 auto; color: var(--accent); font-weight: 700; font-size: 13px; }
+}
+
+/* Celular: grupos numa barra fixa embaixo (ao alcance do polegar), busca em tela cheia,
+   faixa vermelha compacta e abas de largura total, sem rolar para os lados */
+@media (max-width: 760px) {
+  :root { --nav-h: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  body { padding-bottom: var(--nav-h); }
+  .hubs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+    display: flex; flex-wrap: nowrap; gap: 0; max-width: none; margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom, 0px); overflow: visible;
+    background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -2px 12px rgba(20,30,45,.08);
+  }
+  .hub {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    padding: 6px 2px 7px; font-size: 11.5px; font-weight: 600; color: var(--muted);
+    border-bottom: 0; border-top: 3px solid transparent;
+  }
+  .hub.active { color: var(--accent); border-top-color: var(--accent); border-bottom-color: transparent; }
+  .hub-ic { font-size: 19px; line-height: 1.15; }
+  .hub-tx { white-space: nowrap; }
+  .hub-busca { display: flex; }
+
+  .globalsearch { display: none; }
+  body.busca-aberta { overflow: hidden; }
+  body.busca-aberta .globalsearch {
+    display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px;
+    position: fixed; inset: 0; z-index: 90; padding: 12px 12px 0; background: #fff; border: 0;
+  }
+  body.busca-aberta .globalsearch #gsearch { flex: 1 1 0; min-width: 0; margin: 0; font-size: 16px; }
+  body.busca-aberta .gs-fechar {
+    display: block; flex: 0 0 auto; background: none; border: 0; color: var(--accent);
+    font-weight: 700; font-size: 15px; padding: 10px 4px; cursor: pointer; font-family: inherit;
+  }
+  body.busca-aberta .gsearch-results {
+    position: static; flex: 1 0 100%; margin: 4px -12px 0; max-height: calc(100vh - 66px); max-height: calc(100dvh - 66px);
+    border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
+  }
+  body.busca-aberta .gs-item { padding: 11px 14px; }
+
+  .topbar-band { padding: 9px 14px; }
+  .brand { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 1px; align-items: center; }
+  .brand > .logo { grid-row: 1 / span 2; }
+  .brand > div { grid-column: 2; }
+  .logo svg { height: 30px; }
+  .brand h1 { font-size: 17px; line-height: 1.2; }
+  .tagline { display: none; }
+  .brand > .creator-badge {
+    grid-column: 2; margin: 0; padding: 0; background: none; border: 0; border-radius: 0;
+    display: block; text-align: left; line-height: 1.35;
+  }
+  .creator-badge .cb-by, .creator-badge .cb-name, .creator-badge .cb-ig {
+    display: inline; font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0; color: rgba(255,255,255,.92);
+  }
+  .creator-badge .cb-name { font-weight: 700; }
+  .creator-badge .cb-by::after { content: ' '; }
+  .creator-badge .cb-name::after { content: ' · '; font-weight: 500; }
+
+  .subtabs { flex-wrap: nowrap; gap: 4px; padding: 7px 8px; overflow-x: auto; }
+  .subtab { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: 13px; text-align: center; }
+  .st-ic { display: none; }
+  .segtabs { padding: 0 8px 8px; }
+  .segtab { flex: 1 1 auto; text-align: center; padding: 6px 8px; }
+
+  /* o que fica preso ao pé da tela sobe acima da barra dos grupos */
+  .ed-acoes { bottom: var(--nav-h); }
+  .mt-tudo { bottom: calc(var(--nav-h) + 10px); }
+  .toast { bottom: calc(var(--nav-h) + 14px); }
+}
+
+/* Ensaios e O que mudou: seções recolhíveis (sem busca, aparece só o índice) */
+details.ens-sec { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+details.ens-sec > summary.ens-sec-title { list-style: none; cursor: pointer; margin: 0; padding: 12px 14px; border-bottom: 0; display: flex; align-items: baseline; gap: 6px; }
+details.ens-sec > summary.ens-sec-title::-webkit-details-marker { display: none; }
+details.ens-sec > summary.ens-sec-title::before { content: '▸'; color: var(--muted); font-size: 12px; flex: 0 0 auto; transition: transform .15s; }
+details.ens-sec[open] > summary.ens-sec-title::before { transform: rotate(90deg); }
+details.ens-sec[open] > summary.ens-sec-title { border-bottom: 1px solid var(--line); }
+details.ens-sec > .ens-list { padding: 12px 14px 14px; }
+details.nv-card { padding: 0; }
+details.nv-card > summary.nv-sum { list-style: none; cursor: pointer; padding: 13px 16px; }
+details.nv-card > summary.nv-sum::-webkit-details-marker { display: none; }
+details.nv-card > summary .nv-fonte { margin-bottom: 0; }
+details.nv-card > summary .nv-head::after { content: '▸'; margin-left: auto; color: var(--muted); font-size: 12px; transition: transform .15s; }
+details.nv-card[open] > summary .nv-head::after { transform: rotate(90deg); }
+.nv-n { font-size: 11.5px; color: var(--muted); }
+details.nv-card > .nv-doc { padding: 0 16px 6px; font-size: 12.5px; }
+details.nv-card > .nv-doc a { color: var(--blue); font-weight: 600; }
+details.nv-card > .nv-itens { padding: 0 16px 14px 34px; }
+
+/* ---------- Radar da literatura (dez/2026) ---------- */
+.rd-topo { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.rd-status { font-size: 13px; color: var(--muted); }
+.rd-status b { color: var(--text); }
+.rd-modos { display: flex; flex-wrap: wrap; gap: 0; }
+.rd-modo { background: #fff; border: 1px solid var(--line); margin-left: -1px; padding: 7px 13px; font-size: 13px; color: var(--muted); cursor: pointer; font-family: inherit; }
+.rd-modo:first-child { margin-left: 0; border-radius: 9px 0 0 9px; }
+.rd-modo:last-child { border-radius: 0 9px 9px 0; }
+.rd-modo.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; position: relative; z-index: 1; }
+.rd-temas { display: flex; flex-wrap: wrap; gap: 6px; }
+.rd-aviso { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 14px; }
+.rd-cont { margin: 0 0 10px; }
+.rd-ant-h { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 10px; }
+details.rd-ed { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-bottom: 12px; }
+details.rd-ed > summary.rd-ed-h { list-style: none; cursor: pointer; padding: 13px 16px; display: flex; flex-direction: column; gap: 2px; }
+details.rd-ed > summary.rd-ed-h::-webkit-details-marker { display: none; }
+.rd-ed-tit { font-family: "Montserrat", "Inter", sans-serif; font-weight: 700; font-size: 15.5px; color: var(--text); }
+.rd-ed-tit::after { content: ' ▸'; color: var(--muted); font-size: 12px; }
+details.rd-ed[open] .rd-ed-tit::after { content: ' ▾'; }
+.rd-ed-sub { font-size: 12.5px; color: var(--muted); }
+details.rd-ed[open] > summary.rd-ed-h { border-bottom: 1px solid var(--line); }
+.rd-ed-res { margin: 12px 16px 4px; font-size: 14px; line-height: 1.55; color: var(--text); }
+details.rd-ed > .rd-item, details.rd-ed > .muted { margin-left: 12px; margin-right: 12px; }
+details.rd-ed > .rd-item:last-child { margin-bottom: 12px; }
+.rd-item { border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 10px; background: #fff; padding: 12px 14px; margin: 10px 0; }
+.rd-r-muda { border-left-color: var(--green); } .rd-r-reforca { border-left-color: var(--blue); }
+.rd-r-nao { border-left-color: #8a96a3; } .rd-r-acomp { border-left-color: var(--amber); }
+.rd-item.rd-destaque { box-shadow: 0 0 0 3px rgba(193,14,33,.18); }
+.rd-item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 4px; }
+.rd-rot { font-size: 11px; font-weight: 700; color: #fff; border-radius: 20px; padding: 2px 9px; text-transform: uppercase; letter-spacing: .03em; }
+.rd-rot-muda { background: var(--green); } .rd-rot-reforca { background: var(--blue); }
+.rd-rot-nao { background: #6b7785; } .rd-rot-acomp { background: var(--amber); }
+.rd-meta { font-size: 12px; color: var(--muted); }
+.rd-tit { font-size: 15px; font-weight: 500; margin: 2px 0 6px; line-height: 1.4; font-family: "Inter", sans-serif; letter-spacing: 0; }
+.rd-tit b { font-weight: 800; }
+.rd-res { margin: 0 0 6px; font-size: 14px; line-height: 1.55; }
+.rd-pra { margin: 0 0 6px; font-size: 14px; line-height: 1.55; background: var(--bg-soft); border-radius: 8px; padding: 8px 10px; }
+.rd-det { margin: 6px 0; font-size: 13.5px; }
+.rd-det > summary { cursor: pointer; color: var(--blue); font-weight: 600; font-size: 13px; }
+.rd-det dl { margin: 8px 0 0; }
+.rd-det dt { font-weight: 700; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.rd-det dd { margin: 1px 0 0; line-height: 1.5; }
+.rd-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; font-size: 12.5px; }
+.rd-links a, .rd-res a, .rd-pra a, .rd-det a { color: var(--blue); font-weight: 600; text-decoration: none; }
+.rd-links a:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .rd-modos { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .rd-modo { padding: 7px 4px; font-size: 12px; text-align: center; }
+  .rd-temas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .rd-temas::-webkit-scrollbar { display: none; }
+  .rd-temas .gv-chip { flex: 0 0 auto; }
+}
+
+/* O que mudou: cabeçalho do cartão em três linhas (selos e contagem, tema, documento) */
+details.nv-card > summary .nv-head { flex-wrap: wrap; row-gap: 4px; }
+details.nv-card > summary .nv-area { order: 3; flex: 1 0 100%; }
+details.nv-card > summary .nv-n { margin-left: auto; }
+#nv-busca { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; font-family: inherit; background: var(--bg-soft); margin-bottom: 10px; }
+#nv-busca:focus { outline: 2px solid var(--accent); background: #fff; }
+@media (max-width: 600px) {
+  .ens-controls select, .ens-controls input { max-width: 100%; width: 100%; }
+  #nv-busca { font-size: 16px; }
+}
+
+/* Celular: nada vaza para o lado (nomes longos da Biblioteca quebram a linha; tabela do Pré-teste rola dentro do quadro) */
+@media (max-width: 860px) { .evol-menu .evol-item { max-width: 100%; white-space: normal; } }
+@media (max-width: 600px) { .pt-tabwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; } }
+@media (max-width: 600px) { .pt-card > .pt-table { min-width: 0; } }
+/* busca em tela cheia: mostra de onde vem cada resultado, embaixo do nome */
+@media (max-width: 760px) {
+  body.busca-aberta .gs-item { flex-wrap: wrap; row-gap: 2px; }
+  body.busca-aberta .gs-label { flex: 1 1 0; min-width: 0; }
+  body.busca-aberta .gs-sub { display: block; flex: 1 0 100%; max-width: none; white-space: normal; padding-left: 2px; }
+}
+
 </style>
 </head>
 <body>
@@ -1096,6 +1294,7 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
     <div class="tabs-bar">
       <nav class="hubs" id="hubs"></nav>
       <nav class="subtabs" id="subtabs"></nav>
+      <nav class="segtabs" id="segtabs" hidden></nav>
     </div>
   </header>
 
@@ -1116,6 +1315,15 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
         <p>Do quadro clínico à conduta: monte o caso por contexto (agudo ou ambulatorial), obtenha a probabilidade pré-teste automática, escolha o exame e lance o resultado — a probabilidade pós-teste se atualiza em cadeia.</p>
       </div>
       <div id="diagnostico-root"></div>
+    </section>
+
+    <!-- ============ RADAR ============ -->
+    <section class="view" id="view-radar">
+      <div class="hero">
+        <h2>Radar da literatura</h2>
+        <p>O que saiu de relevante em cardiologia desde a edição anterior: um mini resumo de cada estudo e o que muda na prática, com o link do artigo. Publicado sozinho toda segunda e quinta pelo Radar Cardio.</p>
+      </div>
+      <div id="radar-root"></div>
     </section>
 
     <!-- ============ TEMAS ============ -->
@@ -1217,7 +1425,7 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
     <!-- ============ PRONTUÁRIO POR SETOR (EVODIA) ============ -->
     <section class="view" id="view-evodia">
       <div class="hero">
-        <h2>Prontuário por setor</h2>
+        <h2>Evolução por setor</h2>
         <p>Escolha o setor e a situação: admissão, evolução, piora clínica, PCR, procedimento, alta ou óbito. Cole a nota anterior, a linha de sinais vitais e os exames quando houver; o normal já vem escrito e você toca só no que mudou. O ⓘ, os alertas e o checklist não entram na cópia.</p>
       </div>
       <div id="evodia-root"></div>
@@ -1227,7 +1435,7 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
     <section class="view" id="view-evolucoes">
       <div class="hero">
         <h2>Biblioteca anterior</h2>
-        <p><strong>Para o plantão, use Por setor ou Por cenário.</strong> Esta biblioteca fica disponível até a revisão completa.</p>
+        <p><strong>Para o plantão, use a aba Evolução (por setor) ou Modelos › Por cenário.</strong> Esta biblioteca fica disponível até a revisão completa.</p>
         <p>Modelos escritos como texto pronto para colar: já vêm na forma afirmativa, sem colchetes de alternativa nem linhas de traços — o único campo é <code>___</code>. Organizados por setor (plantão, enfermaria, ambulatório e hemodinâmica), com <strong>exame físico normal por cenário e por sistema</strong>, banco de achados alterados, pacotes de conduta e receitas.</p>
       </div>
 
@@ -1389,7 +1597,7 @@ select:focus-visible, textarea:focus-visible, .tab:focus-visible {
     </div>
     <a class="footer-sobre" href="#sobre" data-ir="sobre">ℹ️ Sobre e avisos</a>
     <span class="footer-note">Ferramenta de <strong>apoio à decisão</strong> — não substitui o julgamento clínico nem as diretrizes vigentes. Não insira dados que identifiquem o paciente.</span>
-    <span class="footer-meta">CardioResidente · atualizado em novembro/2026</span>
+    <span class="footer-meta">CardioResidente · atualizado em dezembro/2026</span>
   </footer>
 
   <script>
@@ -11292,6 +11500,9 @@ window.GUIAS = [
     const areaFiltro=areaSel.value;
     let total=0;
     let html='';
+    // sem busca nem filtro, cada área aparece fechada (só o título e a contagem); com busca, abre
+    const filtrado = termos.length>0 || areaFiltro!=='all';
+    const secoes=[];
 
     window.ENSAIOS.forEach((g,idx)=>{
       if(areaFiltro!=='all' && areaFiltro!==String(idx)) return;
@@ -11303,7 +11514,8 @@ window.GUIAS = [
       });
       if(!trials.length) return;
       total+=trials.length;
-      html+=`<div class="ens-sec"><h3 class="ens-sec-title">${esc(g.sec)} <span class="ens-sec-n">(${trials.length})</span></h3><div class="ens-list">`;
+      secoes.push(trials.length);
+      html+=`<details class="ens-sec"__ABERTA__><summary class="ens-sec-title">${esc(g.sec)} <span class="ens-sec-n">(${trials.length})</span></summary><div class="ens-list">`;
       trials.forEach(tr=>{
         html+=`<div class="ens-card">
           <div class="ens-head">
@@ -11317,9 +11529,11 @@ window.GUIAS = [
           <button class="ens-doi" data-q="${esc(tr.n)}" data-y="${esc(String(tr.a))}" data-j="${esc(tr.r)}">🔎 Ver no PubMed</button>
         </div>`;
       });
-      html+='</div></div>';
+      html+='</div></details>';
     });
 
+    const abrir = filtrado || total<=25 || secoes.length===1;
+    html = html.split('__ABERTA__').join(abrir ? ' open' : '');
     root.innerHTML = html || '<p class="muted">Nenhum ensaio encontrado para esse filtro.</p>';
     countEl.textContent = total + ' ensaios';
     root.querySelectorAll('.ens-doi').forEach(b=>b.addEventListener('click',()=>abrirDOI(b)));
@@ -13403,12 +13617,15 @@ window.PROTOCOLOS = [
       const hay = norm(m.area + ' ' + m.fonte + ' ' + m.itens.join(' '));
       return termos.every(t => hay.includes(t));
     });
+    // sem busca, cada documento aparece fechado (ano, sociedade, tema e fonte); tocar abre o que mudou
+    const abrir = termos.length > 0 || itens.length <= 3;
     lista.innerHTML = itens.length ? itens.map(m =>
-      '<div class="nv-card"><div class="nv-head"><span class="nv-ano">' + esc(m.ano) + '</span>' +
+      '<details class="nv-card"' + (abrir ? ' open' : '') + '><summary class="nv-sum"><div class="nv-head"><span class="nv-ano">' + esc(m.ano) + '</span>' +
       (m.soc ? '<span class="nv-soc">' + esc(m.soc) + '</span>' : '') +
-      '<span class="nv-area">' + esc(m.area) + '</span></div>' +
-      '<div class="nv-fonte">' + esc(m.fonte) + (m.u ? ' · <a href="' + esc(m.u) + '" target="_blank" rel="noopener">abrir documento ↗</a>' : '') + '</div>' +
-      '<ul class="nv-itens">' + m.itens.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul></div>'
+      '<span class="nv-area">' + esc(m.area) + '</span><span class="nv-n">' + m.itens.length + (m.itens.length === 1 ? ' mudança' : ' mudanças') + '</span></div>' +
+      '<div class="nv-fonte">' + esc(m.fonte) + '</div></summary>' +
+      (m.u ? '<div class="nv-doc"><a href="' + esc(m.u) + '" target="_blank" rel="noopener">abrir documento ↗</a></div>' : '') +
+      '<ul class="nv-itens">' + m.itens.map(i => '<li>' + esc(i) + '</li>').join('') + '</ul></details>'
     ).join('') : '<p class="muted">Nada encontrado com esse filtro.</p>';
   }
   render();
@@ -20258,51 +20475,369 @@ window.PROTOCOLOS = [
 
 </script>
   <script>
-// Navegação em hubs (2 níveis) + busca global + utilidades compartilhadas
+// Aba "Radar" (grupo Estudo): as edições do Radar Cardio, publicadas sozinhas toda segunda e quinta.
+// A tarefa do Radar grava no repositório o /radar.md, que é a exportação em markdown da aba Edições do
+// documento "Radar Cardio". Esta aba lê esse arquivo e monta, para cada edição, o período coberto, o
+// resumo, e para cada estudo um mini resumo e o que muda na prática. Nada é gravado no aparelho.
 (function () {
+  const root = document.getElementById('radar-root');
+  if (!root) return;
+
+  const ARQUIVO = 'radar.md'; // mesmo endereço do site (raiz do repositório)
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const desescapar = s => String(s).replace(/\\([\\`*_{}\[\]()#+\-.!|~<>])/g, '$1');
+
+  const ROTULOS = {
+    muda: 'Muda a prática', reforca: 'Reforça a prática', nao: 'Não muda', acomp: 'Para acompanhar'
+  };
+  function rotuloId(t) {
+    const n = norm(t);
+    if (n.startsWith('muda')) return 'muda';
+    if (n.startsWith('refor')) return 'reforca';
+    if (n.startsWith('nao')) return 'nao';
+    if (n.startsWith('para acomp') || n.startsWith('acomp')) return 'acomp';
+    return 'acomp';
+  }
+  const TEMAS = [
+    ['ic', 'Insuficiência cardíaca', /^insufici/],
+    ['arr', 'Arritmias', /^arritm/],
+    ['dac', 'Coronária e SCA', /^doenca coron|^coron|^sca/],
+    ['lip', 'Lípides', /^ateros|^lipid/],
+    ['has', 'Hipertensão e AVC', /^hipert/],
+    ['valv', 'Valvopatias', /^valv/],
+    ['cmp', 'Cardiomiopatias', /^cardiomiop|^miocardiop/],
+    ['met', 'Cardiometabólico', /^cardiomet|^obes/],
+    ['dir', 'Diretrizes', /^diretriz/],
+    ['out', 'Outros', /.*/]
+  ];
+  function temaDe(sec) { const n = norm(sec); return (TEMAS.find(t => t[2].test(n)) || TEMAS[TEMAS.length - 1]); }
+
+  // ---------- leitura do markdown ----------
+  function lerTitulo(t) {
+    t = desescapar(t);
+    let revista = '', resto = t;
+    const k = t.lastIndexOf(' · ');
+    if (k > 0) { revista = t.slice(k + 3).trim(); resto = t.slice(0, k); }
+    const j = resto.indexOf(' — ');
+    return j > 0
+      ? { estudo: resto.slice(0, j).trim(), sobre: resto.slice(j + 3).trim(), revista }
+      : { estudo: resto.trim(), sobre: '', revista };
+  }
+  function lerFontes(txt) {
+    const links = [];
+    const re = /(?:^|·)\s*(?:([^·[\]]*?):\s*)?\[([^\]]+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g;
+    let m;
+    while ((m = re.exec(txt))) {
+      const pref = (m[1] || '').trim();
+      const nome = desescapar(m[2]).trim();
+      links.push({ t: pref ? pref.charAt(0).toUpperCase() + pref.slice(1) + ': ' + nome : nome, u: m[3] });
+    }
+    return links;
+  }
+  function ler(md) {
+    const eds = [];
+    let ed = null, sec = '', item = null;
+    md.replace(/\r/g, '').split('\n').forEach(l => {
+      let m;
+      if ((m = l.match(/^##\s+Edi[çc][ãa]o\s*#(\d+)\s*·\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*·\s*(.+?))?\s*$/))) {
+        ed = { n: +m[1], data: m[4] + '-' + m[3].padStart(2, '0') + '-' + m[2].padStart(2, '0'), extra: desescapar(m[5] || ''), resumo: [], itens: [] };
+        eds.push(ed); sec = ''; item = null; return;
+      }
+      if (!ed) return;
+      if (/^##\s/.test(l)) { ed = null; return; }
+      if ((m = l.match(/^###\s+(.+?)\s*$/))) { sec = desescapar(m[1]); item = null; return; }
+      if ((m = l.match(/^####\s+(.+?)\s*$/))) {
+        const t = temaDe(sec);
+        item = Object.assign(lerTitulo(m[1]), {
+          id: ed.n + '-' + (ed.itens.length + 1), tema: t[0], temaNome: t[1], secao: sec,
+          rotulo: '', rot: 'acomp', resumo: '', pratica: '', detalhes: [], links: [], ed: ed
+        });
+        ed.itens.push(item); return;
+      }
+      const linha = l.trim();
+      if (!linha) return;
+      if (/^em 30 segundos/i.test(norm(sec))) { if (!linha.startsWith('|')) ed.resumo.push(linha); return; }
+      if (!item) return;
+      if (!item.rotulo && (m = linha.match(/^\*\*([^*]+?)\.?\*\*\s*(.*)$/))) {
+        item.rotulo = desescapar(m[1]).replace(/\.$/, ''); item.rot = rotuloId(item.rotulo); item.resumo = m[2]; return;
+      }
+      if ((m = linha.match(/^[-*]\s+\*\*(.+?):\*\*\s*(.*)$/))) {
+        const campo = desescapar(m[1]).trim(), txt = m[2];
+        const nc = norm(campo);
+        if (nc.startsWith('na pratica')) item.pratica = txt;
+        else if (nc.startsWith('fonte')) item.links = lerFontes(txt);
+        else item.detalhes.push([campo, txt]);
+        return;
+      }
+      // continuação de um item de lista quebrado em duas linhas
+      if (item.detalhes.length && /^\s{2,}\S/.test(l)) { item.detalhes[item.detalhes.length - 1][1] += ' ' + linha; }
+    });
+    eds.sort((a, b) => b.n - a.n);
+    eds.forEach((e, i) => { e.de = eds[i + 1] ? eds[i + 1].data : ''; });
+    return eds;
+  }
+
+  // ---------- texto com negrito e links (o resto vira texto puro) ----------
+  function inline(txt) {
+    const partes = String(txt || '').split(/(\[[^\]]+\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))+\))/g);
+    return partes.map(p => {
+      const m = p.match(/^\[([^\]]+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)$/);
+      if (m) return '<a href="' + esc(m[2]) + '" target="_blank" rel="noopener">' + esc(desescapar(m[1])) + '</a>';
+      return esc(desescapar(p)).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    }).join('');
+  }
+  const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  function dm(iso) { const p = (iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
+  function dma(iso) { const p = (iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  function proxima() {
+    // o Radar roda segunda e quinta às 5h47 (horário de Brasília)
+    const d = new Date();
+    for (let i = 0; i < 8; i++) {
+      const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, 6, 0);
+      if ((x.getDay() === 1 || x.getDay() === 4) && x > d) return DIAS[x.getDay()] + ', ' + String(x.getDate()).padStart(2, '0') + '/' + String(x.getMonth() + 1).padStart(2, '0');
+    }
+    return '';
+  }
+
+  // ---------- estado e desenho ----------
+  let EDS = null, erro = '', carregando = null;
+  let modo = 'ultima', tema = 'todos', busca = '';
+
+  function cartao(it, comEdicao) {
+    const det = it.detalhes.length
+      ? '<details class="rd-det"><summary>Desenho, população e números</summary><dl>' +
+        it.detalhes.map(d => '<dt>' + esc(d[0]) + '</dt><dd>' + inline(d[1]) + '</dd>').join('') + '</dl></details>'
+      : '';
+    const links = it.links.length
+      ? '<div class="rd-links">' + it.links.map(l => '<a href="' + esc(l.u) + '" target="_blank" rel="noopener">' + esc(l.t) + ' ↗</a>').join('') + '</div>'
+      : '';
+    return '<article class="rd-item rd-r-' + it.rot + '" id="rd-' + esc(it.id) + '">' +
+      '<div class="rd-item-top"><span class="rd-rot rd-rot-' + it.rot + '">' + esc(ROTULOS[it.rot]) + '</span>' +
+      '<span class="rd-meta">' + esc([it.revista, it.temaNome].filter(Boolean).join(' · ')) +
+      (comEdicao ? ' · Edição #' + it.ed.n + ' (' + dm(it.ed.data) + ')' : '') + '</span></div>' +
+      '<h4 class="rd-tit"><b>' + esc(it.estudo) + '</b>' + (it.sobre ? ' — ' + esc(it.sobre) : '') + '</h4>' +
+      (it.resumo ? '<p class="rd-res">' + inline(it.resumo) + '</p>' : '') +
+      (it.pratica ? '<p class="rd-pra"><b>Na prática:</b> ' + inline(it.pratica) + '</p>' : '') +
+      det + links + '</article>';
+  }
+  function passaTema(it) { return tema === 'todos' || it.tema === tema; }
+  function contagem(itens) {
+    const m = itens.filter(i => i.rot === 'muda').length;
+    return itens.length + (itens.length === 1 ? ' estudo' : ' estudos') + (m ? ' · ' + m + (m === 1 ? ' muda' : ' mudam') + ' a prática' : '');
+  }
+  function edicao(e, aberta) {
+    const itens = e.itens.filter(passaTema);
+    const periodo = e.de ? dm(e.de) + ' a ' + dm(e.data) : dma(e.data);
+    const cab = '<span class="rd-ed-tit">Edição #' + e.n + ' · ' + dma(e.data) + '</span>' +
+      '<span class="rd-ed-sub">' + esc((e.extra ? e.extra + ' · ' : '') + 'período ' + periodo + ' · ' + contagem(itens)) + '</span>';
+    const corpo = (e.resumo.length ? '<p class="rd-ed-res">' + inline(e.resumo.join(' ')) + '</p>' : '') +
+      (itens.length ? itens.map(i => cartao(i, false)).join('') : '<p class="muted small">Nada deste tema nesta edição.</p>');
+    return '<details class="rd-ed"' + (aberta ? ' open' : '') + '><summary class="rd-ed-h">' + cab + '</summary>' + corpo + '</details>';
+  }
+  function desenhar() {
+    if (!EDS) {
+      root.innerHTML = erro
+        ? '<div class="rd-aviso">' + esc(erro) + ' <button type="button" class="btn-ghost rd-denovo">Tentar de novo</button></div>'
+        : '<p class="muted">Carregando o Radar…</p>';
+      const b = root.querySelector('.rd-denovo'); if (b) b.addEventListener('click', () => { erro = ''; carregando = null; carregar(); });
+      return;
+    }
+    if (!EDS.length) { root.innerHTML = '<div class="rd-aviso">Nenhuma edição publicada aqui ainda. As edições do Radar Cardio aparecem nesta aba toda segunda e quinta.</div>'; return; }
+    const ult = EDS[0];
+    const presentes = TEMAS.filter(t => EDS.some(e => e.itens.some(i => i.tema === t[0])));
+    root.innerHTML =
+      '<div class="rd-topo">' +
+        '<div class="rd-status">Última edição: <b>#' + ult.n + ' · ' + dma(ult.data) + '</b>' + (proxima() ? ' · próxima: ' + proxima() : '') + '</div>' +
+        '<input type="search" id="rd-busca" class="mbe-search" autocomplete="off" placeholder="Buscar estudo, droga ou tema em todas as edições…" value="' + esc(busca) + '">' +
+        '<div class="rd-modos" role="tablist">' +
+          [['ultima', 'Última edição'], ['muda', 'Muda a prática'], ['todas', 'Todas as edições']].map(x =>
+            '<button type="button" class="rd-modo' + (modo === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>').join('') +
+        '</div>' +
+        '<div class="rd-temas">' + [['todos', 'Todos os temas']].concat(presentes.map(t => [t[0], t[1]])).map(x =>
+          '<button type="button" class="gv-chip' + (tema === x[0] ? ' on' : '') + '" data-t="' + x[0] + '">' + esc(x[1]) + '</button>').join('') +
+        '</div>' +
+      '</div><div id="rd-lista"></div>';
+    root.querySelectorAll('.rd-modo').forEach(b => b.addEventListener('click', () => { modo = b.dataset.m; busca = ''; desenhar(); }));
+    root.querySelectorAll('.rd-temas .gv-chip').forEach(b => b.addEventListener('click', () => { tema = b.dataset.t; desenhar(); }));
+    const inp = root.querySelector('#rd-busca');
+    inp.addEventListener('input', () => { busca = inp.value; lista(); });
+    lista();
+  }
+  function lista() {
+    const el = document.getElementById('rd-lista'); if (!el) return;
+    const termos = norm(busca).split(/\s+/).filter(t => t.length > 1);
+    if (termos.length) {
+      const achados = [];
+      EDS.forEach(e => e.itens.forEach(it => {
+        if (!passaTema(it)) return;
+        const hay = norm([it.estudo, it.sobre, it.revista, it.temaNome, it.rotulo, it.resumo, it.pratica].concat(it.detalhes.map(d => d[1])).join(' '));
+        if (termos.every(t => hay.includes(t))) achados.push(it);
+      }));
+      el.innerHTML = '<p class="muted small rd-cont">' + (achados.length ? contagem(achados) + ' encontrados' : 'Nenhum estudo encontrado.') + '</p>' +
+        achados.map(i => cartao(i, true)).join('');
+      return;
+    }
+    if (modo === 'muda') {
+      const its = [];
+      EDS.forEach(e => e.itens.forEach(it => { if (it.rot === 'muda' && passaTema(it)) its.push(it); }));
+      el.innerHTML = its.length ? '<p class="muted small rd-cont">' + its.length + (its.length === 1 ? ' estudo' : ' estudos') + ' com o rótulo "Muda a prática", do mais recente para o mais antigo.</p>' + its.map(i => cartao(i, true)).join('')
+        : '<p class="muted">Nenhum estudo com o rótulo "Muda a prática" neste tema.</p>';
+      return;
+    }
+    if (modo === 'todas') { el.innerHTML = EDS.map((e, i) => edicao(e, i === 0)).join(''); return; }
+    el.innerHTML = edicao(EDS[0], true) +
+      (EDS.length > 1 ? '<h3 class="rd-ant-h">Edições anteriores</h3>' + EDS.slice(1).map(e => edicao(e, false)).join('') : '');
+  }
+
+  function carregar() {
+    if (carregando) return carregando;
+    carregando = fetch(ARQUIVO, { cache: 'no-cache' })
+      // 404 = o Radar ainda não publicou o arquivo (não é problema de conexão)
+      .then(r => { if (r.status === 404) return ''; if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(md => {
+        EDS = md ? ler(md) : []; erro = '';
+        document.dispatchEvent(new CustomEvent('cardio:radar'));
+        desenhar();
+      })
+      .catch(() => { EDS = null; erro = 'Não deu para carregar o Radar agora. Confira a conexão.'; carregando = null; desenhar(); });
+    return carregando;
+  }
+
+  window.cardioRadar = {
+    itens() {
+      if (!EDS) { carregar(); return []; }
+      const out = [];
+      EDS.forEach(e => e.itens.forEach(it => out.push({
+        id: it.id, estudo: it.estudo + (it.sobre ? ' — ' + it.sobre : ''), quando: 'Edição #' + e.n + ' · ' + dm(e.data),
+        kw: [it.revista, it.temaNome, it.rotulo, it.resumo].join(' ')
+      })));
+      return out;
+    },
+    mostrar(id) {
+      if (window.cardioGoView) window.cardioGoView('radar');
+      carregar().then(() => {
+        let alvo = null;
+        EDS && EDS.forEach(e => e.itens.forEach(it => { if (it.id === id) alvo = it; }));
+        if (!alvo) return;
+        busca = alvo.estudo; tema = 'todos'; desenhar();
+        const c = document.getElementById('rd-' + id);
+        if (c) { c.classList.add('rd-destaque'); c.scrollIntoView({ block: 'center' }); }
+      });
+    },
+    ler // usado nos testes
+  };
+
+  desenhar();
+  document.addEventListener('cardio:view', e => { if (e.detail === 'radar') carregar(); });
+  if (document.getElementById('view-radar') && document.getElementById('view-radar').classList.contains('active')) carregar();
+})();
+
+</script>
+  <script>
+// Navegação (reestruturada em dez/2026): 4 grupos (barra fixa embaixo no celular) → abas →
+// sub-abas internas quando uma aba junta ferramentas irmãs. Mais a busca global e utilidades.
+(function () {
+  // Um item é [view, rótulo] ou um conjunto { id, label, views: [[view, rótulo], ...] }, que vira
+  // uma aba só, com uma faixa de sub-abas internas (sem tirar nada do que já existia).
   const HUBS = [
-    { id: 'prontuario', label: '📝 Prontuário', views: [['evodia', '🩺 Por setor'], ['montador', '🗂️ Por cenário'], ['transcricao', '📝 Transcrever laudo'], ['orientacoes', '💬 Orientações'], ['evolucoes', '📚 Biblioteca anterior']] },
+    { id: 'prontuario', label: '📝 Prontuário', views: [
+      ['evodia', '🩺 Evolução'],
+      ['transcricao', '📄 Laudos'],
+      ['orientacoes', '💬 Orientações'],
+      { id: 'modelos', label: '🗂️ Modelos', views: [['montador', 'Por cenário'], ['evolucoes', 'Biblioteca anterior']] }
+    ] },
     { id: 'plantao', label: '🚨 Plantão', views: [['protocolos', '🚨 Protocolos'], ['doses', '💊 Doses'], ['scores', '🧮 Scores']] },
-    { id: 'conduta', label: '🧭 Conduta', views: [['paciente', '🧬 Paciente'], ['evidencia', '🔎 Recomendações'], ['diagnostico', '🔍 Diagnóstico'], ['pretest', '🎯 Pré-teste'], ['mbe', '📐 MBE']] },
-    { id: 'estudo', label: '🎓 Estudo', views: [['temas', '🫀 Temas'], ['guias', '📚 Diretrizes'], ['ensaios', '🧪 Ensaios pivotais'], ['novidades', '🆕 Atualizações']] },
-    // Sobre e avisos fica fora da fileira de abas: abre pelo link do rodapé
+    { id: 'conduta', label: '🧭 Conduta', views: [
+      ['evidencia', '🔎 Recomendações'],
+      ['paciente', '🧬 Paciente'],
+      { id: 'diag', label: '🎯 Diagnóstico', views: [['diagnostico', 'Pré → pós-teste'], ['pretest', 'Pré-teste DAC'], ['mbe', 'MBE']] }
+    ] },
+    { id: 'estudo', label: '🎓 Estudo', views: [
+      ['radar', '📡 Radar'],
+      ['temas', '🫀 Temas'],
+      { id: 'diretrizes', label: '📚 Diretrizes', views: [['guias', 'Por tema'], ['novidades', 'O que mudou']] },
+      ['ensaios', '🧪 Ensaios']
+    ] },
+    // Sobre e avisos fica fora da barra: abre pelo link do rodapé
     { id: 'sobre', label: 'ℹ️ Sobre', oculto: true, views: [['sobre', 'ℹ️ Sobre']] }
   ];
-  const viewHub = {};
-  HUBS.forEach(h => h.views.forEach(v => { viewHub[v[0]] = h; }));
+  const viewHub = {}, viewItem = {}, viewNome = {};
+  HUBS.forEach(h => {
+    h.itens = h.views.map(v => Array.isArray(v)
+      ? { id: v[0], label: v[1], views: [v] }
+      : { id: v.id, label: v.label, views: v.views, conjunto: true });
+    h.itens.forEach(it => it.views.forEach(v => { viewHub[v[0]] = h; viewItem[v[0]] = it; viewNome[v[0]] = v[1]; }));
+  });
+  // lembra, nesta visita, a última aba de cada grupo e a última sub-aba de cada conjunto
+  const ultimaDoHub = {}, ultimaDoItem = {};
 
   const hubsEl = document.getElementById('hubs');
   const subEl = document.getElementById('subtabs');
+  let segEl = document.getElementById('segtabs');
+  if (!segEl && subEl) { segEl = document.createElement('nav'); segEl.className = 'segtabs'; segEl.id = 'segtabs'; subEl.after(segEl); }
   const sections = document.querySelectorAll('.view');
 
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-  function norm(s) { return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  // NFKD também desfaz índices e expoentes (CHA₂DS₂-VA → cha2ds2-va), para a busca achar "cha2ds2"
+  function norm(s) { return (s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[-‐-–]/g, ' '); }
+  function partes(label) { const k = label.indexOf(' '); return k > 0 && /[^\w\sÀ-ÿ→]/.test(label.slice(0, k)) ? [label.slice(0, k), label.slice(k + 1)] : ['', label]; }
+  function nomeLimpo(label) { return partes(label)[1]; }
 
   function renderHubs(activeHubId) {
     hubsEl.innerHTML = HUBS.filter(h => !h.oculto).map(h => {
-      const k = h.label.indexOf(' ');
-      return '<button class="hub' + (h.id === activeHubId ? ' active' : '') + '" data-hub="' + h.id + '"><span class="hub-ic">' + h.label.slice(0, k) + '</span> <span class="hub-tx">' + h.label.slice(k + 1) + '</span></button>';
-    }).join('');
-    hubsEl.querySelectorAll('.hub').forEach(b => b.addEventListener('click', () => {
+      const p = partes(h.label);
+      return '<button class="hub' + (h.id === activeHubId ? ' active' : '') + '" data-hub="' + h.id + '"><span class="hub-ic">' + p[0] + '</span> <span class="hub-tx">' + esc(p[1]) + '</span></button>';
+    }).join('') + '<button class="hub hub-busca" type="button" aria-label="Buscar em tudo"><span class="hub-ic">🔎</span> <span class="hub-tx">Buscar</span></button>';
+    hubsEl.querySelectorAll('.hub[data-hub]').forEach(b => b.addEventListener('click', () => {
       const h = HUBS.find(x => x.id === b.dataset.hub);
-      showView(h.views[0][0]);
+      if (h.id === activeHubId) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      showView(ultimaDoHub[h.id] || h.itens[0].views[0][0]);
     }));
+    const bb = hubsEl.querySelector('.hub-busca');
+    if (bb) bb.addEventListener('click', () => window.cardioAbrirBusca && window.cardioAbrirBusca());
   }
-  function renderSub(hub, activeView) {
-    if (hub.views.length <= 1) { subEl.innerHTML = ''; subEl.style.display = 'none'; return; }
-    subEl.style.display = '';
-    subEl.innerHTML = hub.views.map(v => '<button class="subtab' + (v[0] === activeView ? ' active' : '') + '" data-view="' + v[0] + '">' + v[1] + '</button>').join('');
-    subEl.querySelectorAll('.subtab').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  function renderSub(hub, item, view) {
+    if (hub.itens.length <= 1) { subEl.innerHTML = ''; subEl.style.display = 'none'; }
+    else {
+      subEl.style.display = '';
+      subEl.innerHTML = hub.itens.map(it => {
+        const p = partes(it.label);
+        return '<button class="subtab' + (it === item ? ' active' : '') + '" data-item="' + it.id + '">' +
+          (p[0] ? '<span class="st-ic">' + p[0] + ' </span>' : '') + esc(p[1]) + '</button>';
+      }).join('');
+      subEl.querySelectorAll('.subtab').forEach(b => b.addEventListener('click', () => {
+        const it = hub.itens.find(x => x.id === b.dataset.item);
+        showView(ultimaDoItem[it.id] || it.views[0][0]);
+      }));
+    }
+    if (!segEl) return;
+    if (!item.conjunto) { segEl.innerHTML = ''; segEl.hidden = true; return; }
+    segEl.hidden = false;
+    segEl.innerHTML = item.views.map(v => '<button class="segtab' + (v[0] === view ? ' active' : '') + '" data-view="' + v[0] + '">' + esc(v[1]) + '</button>').join('');
+    segEl.querySelectorAll('.segtab').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
   }
   function showView(view) {
     const hub = viewHub[view]; if (!hub) return;
+    const item = viewItem[view];
+    ultimaDoHub[hub.id] = view; ultimaDoItem[item.id] = view;
     renderHubs(hub.id);
-    renderSub(hub, view);
+    renderSub(hub, item, view);
     sections.forEach(s => s.classList.toggle('active', s.id === 'view-' + view));
     history.replaceState(null, '', '#' + view);
     window.scrollTo({ top: 0, behavior: 'instant' in document.body.style ? 'instant' : 'auto' });
+    document.dispatchEvent(new CustomEvent('cardio:view', { detail: view }));
   }
   window.cardioGoView = showView;
+  // mapa do site (lista de abas), usado pela busca quando o campo está vazio
+  window.cardioMapaSite = function () {
+    return HUBS.filter(h => !h.oculto).map(h => ({
+      hub: nomeLimpo(h.label), ic: partes(h.label)[0],
+      abas: h.itens.reduce((a, it) => a.concat(it.views.map(v => ({
+        view: v[0], nome: it.conjunto ? nomeLimpo(it.label) + ' › ' + v[1] : nomeLimpo(v[1]), ic: partes(it.label)[0]
+      }))), [])
+    }));
+  };
 
   const initial = (location.hash || '#evodia').slice(1).split('/')[0];
   showView(viewHub[initial] ? initial : 'evodia');
@@ -20312,6 +20847,7 @@ window.PROTOCOLOS = [
 
   // Cabeçalho: ao rolar, só a faixa de abas fica presa no topo; logo, "Criado por" e busca sobem com a página.
   // --stick-top = altura que fica presa, usada pelos painéis fixos da Biblioteca, do Por cenário e do Por setor.
+  // No celular os grupos saem do fluxo (barra fixa embaixo), então só as abas ficam presas em cima.
   const topbar = document.querySelector('.topbar');
   const faixaAbas = topbar && topbar.querySelector('.tabs-bar');
   function medirTopo() {
@@ -20332,6 +20868,41 @@ window.PROTOCOLOS = [
     if (e.target.closest('a, button, input, select, textarea, summary')) return;
     h.classList.toggle('aberto');
   }));
+
+  // Celular: nas abas com lista + painel (Protocolos, Scores, Temas, Orientações, MBE, Biblioteca),
+  // escolher um item recolhe a lista e leva direto ao painel; "Trocar" reabre a lista.
+  const mqLista = window.matchMedia('(max-width: 860px)');
+  function rolarAte(el) {
+    const presa = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--stick-top'), 10) || 0;
+    const y = el.getBoundingClientRect().top + window.scrollY - presa - 8;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'instant' in document.body.style ? 'instant' : 'auto' });
+  }
+  function recolherLista(grid, item) {
+    let bar = grid.querySelector(':scope > .grid-trocar');
+    if (!bar) {
+      bar = document.createElement('button'); bar.type = 'button'; bar.className = 'grid-trocar';
+      bar.addEventListener('click', () => {
+        grid.classList.remove('grid-escolhido');
+        rolarAte(grid);
+        const ativo = grid.querySelector('.evol-menu .evol-item.active');
+        if (ativo) ativo.scrollIntoView({ block: 'nearest' });
+      });
+      grid.prepend(bar);
+    }
+    bar.innerHTML = '<span class="gt-ic">☰</span><span class="gt-tx">' + esc(item.textContent.trim()) + '</span><span class="gt-acao">Trocar</span>';
+    grid.classList.add('grid-escolhido');
+    rolarAte(grid);
+  }
+  document.addEventListener('click', e => {
+    const item = e.target.closest && e.target.closest('.evol-menu .evol-item');
+    if (!item || !mqLista.matches) return;
+    const grid = item.closest('.evol-grid');
+    if (!grid || !grid.closest('.view.active')) return;
+    setTimeout(() => recolherLista(grid, item), 0);
+  });
+  mqLista.addEventListener && mqLista.addEventListener('change', () => {
+    if (!mqLista.matches) document.querySelectorAll('.evol-grid.grid-escolhido').forEach(g => g.classList.remove('grid-escolhido'));
+  });
 
   // ---------------- Busca global ----------------
   const gi = document.getElementById('gsearch');
@@ -20378,12 +20949,36 @@ window.PROTOCOLOS = [
         run: () => { showView('ensaios'); const i = document.getElementById('ensaios-busca'); if (i) { i.value = tr.n; i.dispatchEvent(new Event('input')); } }
       }); });
     });
-    // evoluções por cenário (montador)
-    ((window.PRONT && window.PRONT.cenarios) || []).forEach(c => IDX.push({
-      label: c.titulo, sub: 'Evolução — ' + ((window.PRONT.contextos.find(x => x.id === c.ctx) || {}).label || ''),
-      type: 'Evolução', kw: c.sin || '',
-      run: () => { showView('montador'); if (window.cardioMontadorAbrir) window.cardioMontadorAbrir(c.id); }
-    }));
+    // evoluções por cenário: abrem no Prontuário por setor (Evolução) quando o modelo está lá;
+    // os poucos que só existem no Por cenário abrem lá (Modelos › Por cenário)
+    // (modelos['*'] = vale para todos os setores da situação: abre no setor em uso, se couber)
+    const ondeNoSetor = {};
+    const nomeSetor = {}; ((window.EVODIA && window.EVODIA.setores) || []).forEach(x => { nomeSetor[x.id] = x.label; });
+    const rotSit = (si, st) => typeof si.label === 'string' ? si.label : ((si.label || {})[st] || (si.label || {})['*'] || si.id);
+    ((window.EVODIA && window.EVODIA.situacoes) || []).forEach(si => Object.keys(si.modelos || {}).forEach(st => (si.modelos[st] || []).forEach(m => {
+      if (ondeNoSetor[m]) return;
+      const todos = st === '*';
+      ondeNoSetor[m] = { setor: st, setores: si.setores || ['ps', 'enf', 'uti'], sit: si.id,
+        nome: todos ? rotSit(si, (si.setores || ['ps'])[0]) : (nomeSetor[st] || st) + ' · ' + rotSit(si, st) };
+    })));
+    function abrirNoSetor(o, id) {
+      let st = o.setor;
+      if (st === '*') {
+        const atual = window.cardioEvoDia && window.cardioEvoDia.estado ? window.cardioEvoDia.estado().setor : '';
+        st = o.setores.includes(atual) ? atual : o.setores[0];
+      }
+      window.cardioEvoDiaAbrir(st, o.sit, id);
+    }
+    ((window.PRONT && window.PRONT.cenarios) || []).forEach(c => {
+      const o = ondeNoSetor[c.id];
+      IDX.push({
+        label: c.titulo, type: 'Evolução', kw: c.sin || '',
+        sub: o ? 'Evolução — ' + o.nome : 'Por cenário — ' + ((window.PRONT.contextos.find(x => x.id === c.ctx) || {}).label || ''),
+        run: o && window.cardioEvoDiaAbrir
+          ? () => abrirNoSetor(o, c.id)
+          : () => { showView('montador'); if (window.cardioMontadorAbrir) window.cardioMontadorAbrir(c.id); }
+      });
+    });
     // prontuário por setor (evodia): uma entrada por situação
     [['Admissão na UTI', 'uti', 'adm', 'admissao uti choque metas fast hug'],
      ['Admissão na enfermaria ou OBS', 'enf', 'adm', 'admissao enfermaria obs padua tev'],
@@ -20408,19 +21003,87 @@ window.PROTOCOLOS = [
      ['Ambulatório: risco cirúrgico (pré-operatório)', 'amb', 'amb-preop', 'ambulatorio risco cirurgico pre operatorio avaliacao perioperatoria rcri mets']
     ].forEach(x => IDX.push({ label: x[0], sub: 'Prontuário por setor', type: 'Evolução', kw: x[3],
       run: () => { if (window.cardioEvoDiaAbrir) window.cardioEvoDiaAbrir(x[1], x[2]); else showView('evodia'); } }));
+    // as próprias abas do site ("doses", "laudo", "radar"...)
+    const KW_ABA = {
+      evodia: 'prontuario evolucao por setor admissao alta obito ps uti enfermaria ambulatorio consulta',
+      transcricao: 'transcrever laudo transcricao resumo laboratorio afip eco ecocardiograma cateterismo ressonancia holter',
+      orientacoes: 'orientacao paciente estilo de vida', montador: 'modelos cenario montador', evolucoes: 'biblioteca receitas pacotes exame fisico hemodinamica',
+      protocolos: 'protocolo fluxograma emergencia acls', doses: 'dose farmaco ajuste renal', scores: 'score calculadora escore',
+      evidencia: 'recomendacao classe nivel de evidencia conduta diretriz', paciente: 'nnt beneficio absoluto individual',
+      diagnostico: 'bayes pre teste pos teste raciocinio diagnostico', pretest: 'probabilidade pre teste dac esc 2024 rf-cl', mbe: 'mbe nnt nnh razao de verossimilhanca lr',
+      radar: 'radar literatura artigos novidades estudos novos semana', temas: 'temas resumo estudo', guias: 'diretrizes por tema documento',
+      novidades: 'atualizacoes o que mudou diretriz nova', ensaios: 'ensaios pivotais trials'
+    };
+    HUBS.filter(h => !h.oculto).forEach(h => h.itens.forEach(it => it.views.forEach(v => IDX.push({
+      label: it.conjunto ? nomeLimpo(it.label) + ' › ' + v[1] : nomeLimpo(v[1]), sub: 'Aba do grupo ' + nomeLimpo(h.label), type: 'Aba',
+      kw: (KW_ABA[v[0]] || '') + ' ' + nomeLimpo(it.label), run: () => showView(v[0])
+    }))));
+    (window.TEMAS || []).forEach(t => IDX.push({
+      label: t.nome, sub: 'Tema — ' + (t.area || ''), type: 'Tema', kw: t.area || '',
+      run: () => { showView('temas'); const b = document.querySelector('#temas-menu .evol-item[data-id="' + t.id + '"]'); if (b) b.click(); }
+    }));
+    (window.EVOLUCOES || []).forEach((m, i) => IDX.push({
+      label: m.nome, sub: 'Biblioteca anterior — ' + m.grupo, type: 'Modelo', kw: m.grupo,
+      run: () => { showView('evolucoes'); const b = document.querySelector('#evol-menu .evol-item[data-i="' + i + '"]'); if (b) b.click(); }
+    }));
+    document.querySelectorAll('#mbe-menu .evol-item').forEach(b => IDX.push({
+      label: b.textContent.replace(/^[^\wÀ-ÿ]+/, '').trim(), sub: 'Diagnóstico › MBE', type: 'Ferramenta', kw: 'mbe bayes',
+      run: () => { showView('mbe'); b.click(); }
+    }));
+    document.querySelectorAll('#transc-tipo option').forEach(o => IDX.push({
+      label: 'Transcrever: ' + o.textContent.trim(), sub: 'Laudos', type: 'Laudo', kw: 'laudo transcrever resumo ' + o.value,
+      run: () => { showView('transcricao'); const sel = document.getElementById('transc-tipo'); if (sel) { sel.value = o.value; sel.dispatchEvent(new Event('change')); } const ta = document.getElementById('transc-input'); if (ta) ta.focus(); }
+    }));
+    ((window.cardioRadar && window.cardioRadar.itens()) || []).forEach(it => IDX.push({
+      label: it.estudo, sub: 'Radar — ' + it.quando, type: 'Radar', kw: it.kw,
+      run: () => { if (window.cardioRadar) window.cardioRadar.mostrar(it.id); }
+    }));
     built = true;
   }
-  function badgeClass(t) { return 'gs-' + ({ 'Conduta': 'cond', 'Score': 'score', 'Dose': 'dose', 'Diretriz': 'guia', 'Ensaio': 'ens', 'Protocolo': 'prot', 'Orientação': 'orient', 'Atualização': 'guia', 'Evolução': 'orient' }[t] || 'cond'); }
+  // o Radar chega depois (radar.md): ao carregar, a busca refaz o índice
+  document.addEventListener('cardio:radar', () => { built = false; });
+  function badgeClass(t) { return 'gs-' + ({ 'Conduta': 'cond', 'Score': 'score', 'Dose': 'dose', 'Diretriz': 'guia', 'Ensaio': 'ens', 'Protocolo': 'prot', 'Orientação': 'orient', 'Atualização': 'guia', 'Evolução': 'orient', 'Aba': 'aba', 'Tema': 'tema', 'Modelo': 'orient', 'Ferramenta': 'score', 'Laudo': 'orient', 'Radar': 'radar' }[t] || 'cond'); }
 
   if (gi && gr) {
+    const mqCel = window.matchMedia('(max-width: 760px)');
+    const emTelaCheia = () => document.body.classList.contains('busca-aberta');
+    function mapaSite() {
+      const mapa = window.cardioMapaSite ? window.cardioMapaSite() : [];
+      gr.innerHTML = '<div class="gs-mapa-tit">Tudo o que tem no site</div>' + mapa.map(h =>
+        '<div class="gs-mapa-hub"><div class="gs-mapa-h">' + h.ic + ' ' + esc(h.hub) + '</div><div class="gs-mapa-abas">' +
+        h.abas.map(a => '<button class="gs-mapa-aba" data-view="' + a.view + '">' + esc(a.nome) + '</button>').join('') + '</div></div>').join('');
+      gr.classList.add('show');
+      gr.querySelectorAll('.gs-mapa-aba').forEach(b => b.addEventListener('click', () => { fecharBusca(); showView(b.dataset.view); }));
+    }
+    function fecharBusca() {
+      document.body.classList.remove('busca-aberta'); gr.classList.remove('show'); gi.value = ''; gi.blur();
+    }
+    window.cardioAbrirBusca = function () {
+      document.body.classList.add('busca-aberta');
+      gi.value = ''; mapaSite(); gi.focus();
+    };
+    const fechar = document.createElement('button');
+    fechar.type = 'button'; fechar.className = 'gs-fechar'; fechar.textContent = 'Fechar';
+    fechar.addEventListener('click', fecharBusca);
+    gi.after(fechar);
     const run = () => {
       if (!built) buildIndex();
-      const q = norm(gi.value); if (q.length < 2) { gr.innerHTML = ''; gr.classList.remove('show'); return; }
+      const q = norm(gi.value);
+      if (q.length < 2) { if (emTelaCheia()) mapaSite(); else { gr.innerHTML = ''; gr.classList.remove('show'); } return; }
       const terms = q.split(/\s+/).filter(Boolean);
+      // ordem: casa todas as palavras > todas no nome > nome contém a frase > nome começa com ela;
+      // abas do site ganham um ponto quando o nome casa (atalho de navegação)
       const res = IDX.map(it => {
         const hay = norm(it.label + ' ' + it.sub + ' ' + it.type + ' ' + it.kw);
+        const lab = norm(it.label);
         let s = 0; terms.forEach(t => { if (hay.includes(t)) s++; });
-        if (norm(it.label).includes(q)) s += 3;
+        if (!s) return { it, s };
+        const noNome = terms.every(t => lab.includes(t));
+        if (s === terms.length) s += 2;
+        if (noNome) s += 2;
+        if (lab.includes(q)) s += 3;
+        if (lab.startsWith(q)) s += 1;
+        if (it.type === 'Aba' && noNome) s += 1;
         return { it, s };
       }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 14);
       gr.innerHTML = res.length
@@ -20428,13 +21091,21 @@ window.PROTOCOLOS = [
         : '<div class="gs-empty">Nada encontrado para "' + esc(gi.value) + '".</div>';
       gr.classList.add('show');
       gr.querySelectorAll('.gs-item').forEach(b => b.addEventListener('click', () => {
-        const it = IDX[+b.dataset.i]; gr.classList.remove('show'); gi.value = ''; if (it) it.run();
+        const it = IDX[+b.dataset.i]; fecharBusca(); if (it) it.run();
       }));
     };
     gi.addEventListener('input', run);
     gi.addEventListener('focus', () => { if (gi.value.length >= 2) run(); });
-    document.addEventListener('click', e => { if (!e.target.closest('.globalsearch')) gr.classList.remove('show'); });
-    gi.addEventListener('keydown', e => { if (e.key === 'Escape') { gr.classList.remove('show'); gi.blur(); } });
+    document.addEventListener('click', e => {
+      if (emTelaCheia() || e.target.closest('.globalsearch') || e.target.closest('.hub-busca')) return;
+      gr.classList.remove('show');
+    });
+    gi.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { if (emTelaCheia()) fecharBusca(); else { gr.classList.remove('show'); gi.blur(); } }
+      if (e.key === 'Enter') { const p = gr.querySelector('.gs-item'); if (p) { e.preventDefault(); p.click(); } }
+    });
+    // ao girar o celular para o modo largo (ou abrir no computador), a tela cheia não faz sentido
+    if (mqCel.addEventListener) mqCel.addEventListener('change', () => { if (!mqCel.matches && emTelaCheia()) fecharBusca(); });
   }
 
   // ---------------- utilidades ----------------
